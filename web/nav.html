@@ -25,6 +25,7 @@
     border-radius:12px 12px 0 0;
   }
   .rp-title { font-size:14px; font-weight:700; color:#1a2b3c; flex:1; }
+  .rp-toggle { display: none; }   /* 仅移动端显示 */
   .rp-body { padding:0 14px 12px; }
   .rp-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; position:relative; }
   .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
@@ -158,6 +159,14 @@
   .rs-sub { font-size:11.5px; color:#7a8a9a; }
   .nav-start-btn { margin-top:8px; width:100%; padding:10px; border:none; border-radius:8px;
     background:#2d7d5a; color:#fff; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+  .rs-actions { display:flex; gap:8px; margin-top:8px; }
+  .rs-steps-btn { padding:10px 14px; border:1px solid #dde3e9; border-radius:8px;
+    background:#fff; color:#445566; font-size:12.5px; cursor:pointer; font-family:inherit;
+    white-space:nowrap; flex-shrink:0; }
+  .rs-steps-btn:hover { background:#f0f6fc; border-color:#9cc3e8; }
+  .rs-actions .nav-start-btn { margin-top:0; flex:1; width:auto; }
+  #stepsHeadClose { display:none; border:none; background:#f1f4f7; color:#667788;
+    width:26px; height:26px; border-radius:7px; font-size:13px; cursor:pointer; margin-left:8px; }
 
   /* ===== 导航步骤 ===== */
   .steps-panel { position:absolute; top:0; left:364px; bottom:0; width:320px; z-index:28;
@@ -264,6 +273,124 @@
     white-space:nowrap;
   }
   .cs-tag.cs-price { background:#ecfdf5; color:#166534; border-color:#a7f3d0; font-weight:600; }
+
+  /* ================= 移动端适配 ================= */
+  @media (max-width: 768px) {
+    /* 路线面板 → 底部抽屉 */
+    .route-panel {
+      top: auto; bottom: 0; left: 0; right: 0;
+      width: 100%; max-width: none;
+      border-radius: 16px 16px 0 0;
+      max-height: 68vh;
+      display: flex; flex-direction: column;
+      box-shadow: 0 -6px 28px rgba(0,0,0,.20);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      transition: max-height .28s ease;
+    }
+    /* 收起状态：只留头部 */
+    .route-panel.collapsed {
+      max-height: 52px;
+    }
+    .route-panel.collapsed .rp-body { display: none; }
+
+    .rp-head {
+      position: sticky; top: 0; z-index: 3;
+      background: #fff;
+      border-radius: 16px 16px 0 0;
+      padding: 14px 16px 10px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    /* 抽屉抓手 */
+    .rp-head::before {
+      content: '';
+      position: absolute; top: 6px; left: 50%;
+      transform: translateX(-50%);
+      width: 36px; height: 4px; border-radius: 2px;
+      background: #d5dde5;
+    }
+    .rp-head .rp-toggle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 26px; height: 26px; border-radius: 7px;
+      background: #f1f4f7; color: #667788; font-size: 13px;
+      margin-left: 8px; flex-shrink: 0;
+      transition: transform .25s;
+    }
+    .route-panel.collapsed .rp-head .rp-toggle { transform: rotate(180deg); }
+
+    .rp-body {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 16px;
+    }
+
+    /* 步骤面板 → 全屏底部浮层 */
+    .steps-panel {
+      top: auto; bottom: 0; left: 0; right: 0;
+      width: 100%; height: 62vh;
+      border-radius: 16px 16px 0 0;
+      border-top: 1px solid #e8eef4;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      z-index: 36;
+    }
+    #stepsHeadClose { display: inline-flex; align-items: center; justify-content: center; }
+
+    /* 地图按钮：跟随抽屉高度上移 */
+    .locate-btn {
+      right: 14px;
+      bottom: calc(var(--panel-h, 60px) + 14px);
+      width: 50px; height: 50px; font-size: 23px;
+    }
+    .height-btn {
+      right: 14px;
+      bottom: calc(var(--panel-h, 60px) + 72px);
+      padding: 11px 15px; font-size: 13px;
+    }
+    #csToggleBtn {
+      bottom: calc(var(--panel-h, 60px) + 126px);
+    }
+
+    /* 触摸目标放大 */
+    .mode-btn { min-height: 44px; font-size: 13px; }
+    .adv-btn { min-height: 42px; font-size: 12px; }
+    .btn-primary, .btn-secondary { min-height: 46px; font-size: 14px; }
+    .rp-input { font-size: 16px; padding: 11px 12px; }  /* 16px 防止 iOS 聚焦缩放 */
+    .adv-item { padding: 9px 8px; font-size: 12.5px; }
+    .poi-act { min-height: 42px; font-size: 12.5px; }
+
+    /* 底部导航栏适配安全区 */
+    .nav-bar { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .nb-main { padding: 12px 16px; gap: 12px; }
+    .nb-icon { width: 46px; height: 46px; font-size: 23px; }
+    .nb-dist { font-size: 22px; }
+    .nb-instr { font-size: 13px; }
+
+    /* 提示条位置调整 */
+    .toast { bottom: calc(var(--panel-h, 60px) + 14px); font-size: 12.5px; padding: 9px 16px; }
+    .loc-info { bottom: calc(var(--panel-h, 60px) + 20px); right: 72px; }
+
+    /* 版权信息避开抽屉 */
+    .credits {
+      bottom: auto; top: 6px; left: 10px;
+      font-size: 9px; opacity: .65;
+    }
+
+    /* 建议下拉：全宽贴合 */
+    .suggest { left: 18px; right: 0; max-height: 42vh; }
+    .suggest-item { padding: 11px 12px; font-size: 13.5px; }
+
+    /* POI 菜单放大 */
+    .poi-menu-name { font-size: 14px; }
+    .poi-menu-cat { font-size: 11px; }
+  }
+
+  /* 超小屏（<380px）进一步压缩 */
+  @media (max-width: 380px) {
+    .veh-preset { font-size: 9.5px; padding: 5px 1px; }
+    .mode-btn { font-size: 11.5px; }
+    .adv-btn { font-size: 10.5px; }
+  }
+
 </style>
 </head>
 <body>
@@ -271,7 +398,10 @@
 
 <!-- 路线面板 -->
 <div class="route-panel">
-  <div class="rp-head"><span class="rp-title">路线规划</span></div>
+  <div class="rp-head" id="rpHead">
+    <span class="rp-title">路线规划</span>
+    <span class="rp-toggle" id="rpToggle" title="展开/收起">▾</span>
+  </div>
   <div class="rp-body">
     <div class="rp-row">
       <span class="dot start"></span>
@@ -366,7 +496,10 @@
         <span class="rs-time" id="rsTime">--</span>
       </div>
       <div class="rs-sub" id="rsSub">--</div>
-      <button class="nav-start-btn" id="startNavBtn">开始导航</button>
+      <div class="rs-actions">
+        <button class="rs-steps-btn" id="showStepsBtn">📋 步骤</button>
+        <button class="nav-start-btn" id="startNavBtn">开始导航</button>
+      </div>
     </div>
     <div class="rp-hint">点击地图或 POI 图标设置起终点</div>
     <button class="locate-start-btn" id="locateStartBtn">📍 用我的位置作为起点</button>
@@ -378,6 +511,7 @@
   <div class="steps-head">
     <span>导航步骤</span>
     <span id="stepsCount" style="color:#93a3b2;font-weight:400"></span>
+    <button id="stepsHeadClose" title="关闭">✕</button>
   </div>
   <div class="steps-list" id="stepsList"></div>
 </div>
@@ -1350,6 +1484,57 @@ function parseCoord(str) {
   return { lat:a, lng:b };
 }
 
+/* ===== 移动端：底部抽屉 ===== */
+const IS_MOBILE = () => window.innerWidth <= 768;
+const routePanel = document.querySelector('.route-panel');
+const rpToggle = document.getElementById('rpToggle');
+
+function setPanelCollapsed(collapsed) {
+  if (!routePanel) return;
+  routePanel.classList.toggle('collapsed', collapsed);
+  // 收起时地图区域变大，重新计算按钮位置
+  requestAnimationFrame(updatePanelVar);
+}
+
+function updatePanelVar() {
+  if (!routePanel) return;
+  if (IS_MOBILE()) {
+    const h = routePanel.getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--panel-h', h + 'px');
+  } else {
+    document.documentElement.style.setProperty('--panel-h', '0px');
+  }
+}
+
+// 点击头部切换折叠（仅移动端）
+document.getElementById('rpHead')?.addEventListener('click', (e) => {
+  if (!IS_MOBILE()) return;
+  // 点输入框/按钮时不切换
+  if (e.target.closest('input,button,a')) return;
+  setPanelCollapsed(!routePanel.classList.contains('collapsed'));
+});
+
+// 移动端默认折叠
+function initMobileLayout() {
+  if (IS_MOBILE()) {
+    setPanelCollapsed(true);
+  } else {
+    setPanelCollapsed(false);
+  }
+  updatePanelVar();
+}
+
+window.addEventListener('resize', () => {
+  initMobileLayout();
+});
+
+// 面板高度变化时更新（折叠动画中也要跟随）
+if (window.ResizeObserver && routePanel) {
+  new ResizeObserver(() => updatePanelVar()).observe(routePanel);
+}
+
+initMobileLayout();
+
 /* ===== 计算路线 ===== */
 async function calcRoute() {
   const f = state.from || parseCoord(fromInput.value);
@@ -1461,7 +1646,13 @@ function renderRoute(data) {
     a[2]=Math.max(a[2],c[0]); a[3]=Math.max(a[3],c[1]);
     return a;
   }, [Infinity,Infinity,-Infinity,-Infinity]);
-  map.fitBounds([[b[0],b[1]],[b[2],b[3]]], { padding:{ top:90, bottom:130, left:380, right:60 }, duration:800 });
+
+  // padding 按设备调整：桌面左侧有 340px 面板，移动端是底部抽屉
+  const isMob = IS_MOBILE();
+  const pad = isMob
+    ? { top: 70, bottom: 110, left: 30, right: 30 }
+    : { top: 90, bottom: 130, left: 380, right: 60 };
+  map.fitBounds([[b[0],b[1]],[b[2],b[3]]], { padding: pad, duration:800 });
 
   const km = legs.reduce((s,l) => s + l.summary.length, 0);
   const totalSec = legs.reduce((s,l) => s + l.summary.time, 0);
@@ -1479,11 +1670,16 @@ function renderRoute(data) {
     + (extras.length ? ' · ' + extras.join(' / ') : '');
   summaryEl.classList.add('show');
 
-  renderSteps(legs);
+  renderSteps(legs, !IS_MOBILE());
   toast('路线已生成：' + km.toFixed(1) + ' 公里 · ' + min + ' 分钟', 2600);
+
+  // 移动端：算完自动收起面板，露出地图
+  if (IS_MOBILE()) {
+    setTimeout(() => setPanelCollapsed(true), 400);
+  }
 }
 
-function renderSteps(legs) {
+function renderSteps(legs, autoShow = true) {
   stepsList.innerHTML = '';
   const all = [];
   legs.forEach(l => l.maneuvers.forEach(m => all.push(m)));
@@ -1507,8 +1703,18 @@ function renderSteps(legs) {
     };
     stepsList.appendChild(div);
   });
-  stepsPanel.classList.add('show');
+  if (autoShow) stepsPanel.classList.add('show');
 }
+
+/* 移动端：手动查看步骤 */
+document.getElementById('showStepsBtn')?.addEventListener('click', () => {
+  stepsPanel.classList.add('show');
+  setPanelCollapsed(true);
+});
+/* 步骤面板关闭（移动端点头部） */
+document.getElementById('stepsHeadClose')?.addEventListener('click', () => {
+  stepsPanel.classList.remove('show');
+});
 
 document.getElementById('clearBtn').onclick = () => {
   state.from = state.to = state.route = null;
