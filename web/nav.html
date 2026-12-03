@@ -205,23 +205,34 @@
   .nb-progress-bar { height:100%; background:#3fbf83; width:0%; transition:width .4s; }
 
   /* ===== 地图按钮 ===== */
-  .locate-btn { position:absolute; right:12px; bottom:92px; z-index:25;
-    width:46px; height:46px; border-radius:50%; background:#fff; border:none;
-    cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.2);
-    display:flex; align-items:center; justify-content:center; font-size:21px;
-    transition: transform .15s, box-shadow .15s; }
-  .locate-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); }
-  .locate-btn:active { transform: scale(.93); }
-  .locate-btn.active { background:#2b7fff; }
-  .height-btn { position:absolute; right:12px; bottom:146px; z-index:25;
-    padding:9px 12px; border-radius:22px; background:#fff; border:none;
-    cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.2);
-    font-size:12px; font-family:inherit; color:#556; font-weight:600;
-    transition: all .15s; white-space:nowrap; }
-  .height-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); }
-  .height-btn.active { background:#d63031; color:#fff; }
+  /* ===== 地图操作按钮（统一样式）===== */
+  .map-act-btn {
+    position:absolute; right:12px; z-index:25;
+    padding:9px 14px; border-radius:22px;
+    background:#fff; border:none; cursor:pointer;
+    box-shadow:0 2px 12px rgba(0,0,0,.2);
+    font-size:12.5px; font-family:inherit; color:#4a5a6a; font-weight:600;
+    transition: all .15s; white-space:nowrap;
+    display:flex; align-items:center; gap:4px;
+  }
+  .map-act-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); background:#fafcfd; }
+  .map-act-btn:active { transform: scale(.96); }
+  /* 三个按钮的垂直位置 */
+  #locateBtn       { bottom: 92px; }
+  #heightToggleBtn { bottom: 142px; }
+  #csToggleBtn     { bottom: 192px; }
+  /* 激活态 */
+  .map-act-btn.active { background:#2b7fff; color:#fff; }
+  #heightToggleBtn.active { background:#d63031; color:#fff; }
+  #csToggleBtn.active { background:#16a34a; color:#fff; }
+  /* 定位中动画 */
+  .map-act-btn.locating { animation: pulse 1.2s infinite; }
+  @keyframes pulse {
+    0%,100% { box-shadow:0 2px 12px rgba(0,0,0,.2); }
+    50%     { box-shadow:0 2px 14px rgba(43,127,255,.6); }
+  }
 
-  .loc-info { position:absolute; right:66px; bottom:98px; z-index:26;
+  .loc-info { position:absolute; right:108px; bottom:98px; z-index:26;
     background:rgba(18,33,47,.92); color:#fff; font-size:11.5px;
     padding:6px 12px; border-radius:8px; white-space:nowrap;
     opacity:0; transition:opacity .3s; pointer-events:none;
@@ -336,19 +347,14 @@
     #stepsHeadClose { display: inline-flex; align-items: center; justify-content: center; }
 
     /* 地图按钮：跟随抽屉高度上移 */
-    .locate-btn {
+    .map-act-btn {
       right: 14px;
-      bottom: calc(var(--panel-h, 60px) + 14px);
-      width: 50px; height: 50px; font-size: 23px;
+      padding: 11px 16px; font-size: 13.5px;
+      min-height: 44px;
     }
-    .height-btn {
-      right: 14px;
-      bottom: calc(var(--panel-h, 60px) + 72px);
-      padding: 11px 15px; font-size: 13px;
-    }
-    #csToggleBtn {
-      bottom: calc(var(--panel-h, 60px) + 126px);
-    }
+    #locateBtn       { bottom: calc(var(--panel-h, 60px) + 14px); }
+    #heightToggleBtn { bottom: calc(var(--panel-h, 60px) + 68px); }
+    #csToggleBtn     { bottom: calc(var(--panel-h, 60px) + 122px); }
 
     /* 触摸目标放大 */
     .mode-btn { min-height: 44px; font-size: 13px; }
@@ -516,9 +522,9 @@
   <div class="steps-list" id="stepsList"></div>
 </div>
 
-<button class="locate-btn" id="locateBtn" title="定位到我的位置">📍</button>
-<button class="height-btn" id="heightToggleBtn" title="显示/隐藏限高设施">🚧 限高</button>
-<button class="height-btn" id="csToggleBtn" title="显示/隐藏充电站" style="bottom:196px">⚡ 充电</button>
+<button class="map-act-btn" id="csToggleBtn" title="显示/隐藏充电站">⚡ 充电</button>
+<button class="map-act-btn" id="heightToggleBtn" title="显示/隐藏限高设施">🚧 限高</button>
+<button class="map-act-btn" id="locateBtn" title="定位到我的位置">📍 定位</button>
 <div class="loc-info" id="locInfo"></div>
 <div class="toast" id="toast"></div>
 
@@ -1848,11 +1854,14 @@ function explainGeoError(e) {
 locateBtn.onclick = () => {
   if (!navigator.geolocation) { toast('当前浏览器不支持定位功能', 3500); return; }
   if (!window.isSecureContext) { toast('定位需要 HTTPS 或 localhost 访问', 4000); return; }
-  locateBtn.classList.add('active');
+  locateBtn.classList.add('locating');
+  locateBtn.classList.remove('active');
   showLocInfo('正在定位…', 20000);
   navigator.geolocation.getCurrentPosition(
     p => {
       followMode = true;
+      locateBtn.classList.remove('locating');
+      locateBtn.classList.add('active');
       const { latitude, longitude, accuracy, heading } = p.coords;
       updatePositionOnMap({ lat:latitude, lng:longitude, accuracy, heading: heading||null });
       const accTxt = accuracy >= 1000 ? (accuracy/1000).toFixed(1)+' 公里' : Math.round(accuracy)+' 米';
@@ -1862,7 +1871,7 @@ locateBtn.onclick = () => {
       document.getElementById('locateStartBtn').style.display = 'block';
     },
     e => {
-      locateBtn.classList.remove('active');
+      locateBtn.classList.remove('locating');
       showLocInfo(explainGeoError(e), 6000);
       toast(explainGeoError(e), 5000);
     },
