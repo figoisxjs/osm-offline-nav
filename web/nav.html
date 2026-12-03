@@ -1,0 +1,1846 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>广东离线导航 · OpenStreetMap + Valhalla</title>
+<link rel="stylesheet" href="/maplibre-gl.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺</text></svg>">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; height:100%; overflow:hidden;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  #map { position:absolute; inset:0; background:#dceaf2; }
+
+  /* ===== 路线面板 ===== */
+  .route-panel {
+    position:absolute; top:12px; left:12px; z-index:30;
+    width:340px; max-width:calc(100vw - 24px);
+    background:#fff; border-radius:12px;
+    box-shadow:0 4px 20px rgba(0,0,0,.16);
+    overflow:visible;
+  }
+  .route-panel > .rp-head {
+    padding:12px 14px 8px; display:flex; align-items:center; gap:8px;
+    border-radius:12px 12px 0 0;
+  }
+  .rp-title { font-size:14px; font-weight:700; color:#1a2b3c; flex:1; }
+  .rp-body { padding:0 14px 12px; }
+  .rp-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; position:relative; }
+  .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .dot.start { background:#22a06b; }
+  .dot.end { background:#e5484d; }
+  .rp-input {
+    flex:1; border:1px solid #dde3e9; border-radius:8px; padding:8px 10px;
+    font-size:13px; outline:none; font-family:inherit; background:#fafcfd;
+  }
+  .rp-input:focus { border-color:#3b82f6; background:#fff; }
+
+  /* ===== 搜索建议下拉 ===== */
+  .suggest {
+    position:absolute; top:100%; left:18px; right:0; z-index:60;
+    background:#fff; border:1px solid #dde3e9; border-top:none;
+    border-radius:0 0 8px 8px; box-shadow:0 6px 18px rgba(0,0,0,.14);
+    max-height:280px; overflow-y:auto; display:none;
+  }
+  .suggest.show { display:block; }
+  .suggest-item {
+    padding:8px 10px; cursor:pointer; border-bottom:1px solid #f2f6f9;
+    font-size:12.5px; color:#2c3a48; display:flex; align-items:center; gap:7px;
+  }
+  .suggest-item:last-child { border-bottom:none; }
+  .suggest-item:hover, .suggest-item.active { background:#eef6ff; }
+  .suggest-item .s-icon { flex-shrink:0; font-size:14px; width:18px; text-align:center; }
+  .suggest-item .s-body { flex:1; min-width:0; }
+  .suggest-item .s-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .suggest-item .s-meta { font-size:10.5px; color:#93a3b2; margin-top:1px; }
+  .suggest-empty { padding:10px 12px; font-size:12px; color:#a8b6c4; text-align:center; }
+  .suggest-loading { padding:10px 12px; font-size:12px; color:#7a8fa3; text-align:center; }
+
+  /* ===== 模式按钮 ===== */
+  .rp-modes { display:flex; gap:6px; margin:10px 0; }
+  .mode-btn {
+    flex:1; padding:7px 4px; border:1px solid #dde3e9; background:#fafcfd;
+    border-radius:8px; font-size:12px; cursor:pointer; color:#556;
+    font-family:inherit; transition:all .15s;
+  }
+  .mode-btn.active { background:#1a2b3c; color:#fff; border-color:#1a2b3c; }
+  .mode-btn:hover:not(.active) { background:#f0f4f8; }
+
+  /* ===== 车辆尺寸 ===== */
+  .veh-section { margin:8px 0 10px; border-top:1px solid #eef2f6; padding-top:8px; }
+  .veh-toggle { display:flex; align-items:center; gap:6px; font-size:12px; color:#556;
+    cursor:pointer; user-select:none; font-weight:600; }
+  .veh-toggle .arrow { transition:transform .2s; font-size:10px; color:#93a3b2; }
+  .veh-toggle.open .arrow { transform:rotate(90deg); }
+  .veh-badge { margin-left:auto; background:#eef4f9; color:#4a6a8a;
+    font-size:10px; padding:1px 7px; border-radius:9px;
+    border:1px solid #d5e3ee; font-variant-numeric:tabular-nums; }
+  .veh-body { display:none; margin-top:8px; }
+  .veh-body.open { display:block; }
+  .veh-presets { display:flex; gap:5px; margin-bottom:8px; }
+  .veh-preset { flex:1; padding:6px 2px; border:1px solid #dde3e9; background:#fafcfd;
+    border-radius:6px; font-size:10.5px; color:#5e7286; cursor:pointer;
+    font-family:inherit; transition:all .15s; white-space:nowrap; }
+  .veh-preset:hover { background:#f0f6fc; }
+  .veh-preset.active { background:#1a2b3c; color:#fff; border-color:#1a2b3c; }
+  .veh-row { display:flex; align-items:center; gap:7px; margin-bottom:6px;
+    font-size:11.5px; color:#5e7286; }
+  .veh-row label { width:32px; flex-shrink:0; }
+  .veh-row input { flex:1; padding:5px 8px; border:1px solid #dde3e9; border-radius:5px;
+    font-size:12px; font-family:inherit; outline:none; background:#fff;
+    font-variant-numeric:tabular-nums; }
+  .veh-row input:focus { border-color:#3b82f6; }
+  .veh-note { font-size:10px; color:#93a3b2; margin-top:6px; line-height:1.5; }
+
+  /* ===== 途经点/排除区 ===== */
+  .adv-section { margin-top:10px; border-top:1px solid #eef2f6; padding-top:9px; }
+  .adv-toggle { display:flex; align-items:center; gap:6px; font-size:12px; color:#556;
+    cursor:pointer; user-select:none; font-weight:600; }
+  .adv-toggle .arrow { transition:transform .2s; font-size:10px; color:#93a3b2; }
+  .adv-toggle.open .arrow { transform:rotate(90deg); }
+  .adv-body { display:none; margin-top:8px; }
+  .adv-body.open { display:block; }
+  .adv-list { margin-bottom:6px; }
+  .adv-item { display:flex; align-items:center; gap:6px; padding:5px 7px;
+    background:#f8fafc; border:1px solid #e6edf3; border-radius:6px;
+    margin-bottom:5px; font-size:11.5px; color:#48586a; }
+  .adv-item .idx { width:16px; height:16px; border-radius:50%; background:#2b7fff; color:#fff;
+    font-size:10px; display:flex; align-items:center; justify-content:center;
+    flex-shrink:0; font-weight:700; }
+  .adv-item.excl .idx { background:#e5484d; }
+  .adv-item .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    font-variant-numeric:tabular-nums; }
+  .adv-item .del { border:none; background:transparent; color:#c0ccd8; cursor:pointer;
+    font-size:14px; line-height:1; padding:0 2px; }
+  .adv-item .del:hover { color:#e5484d; }
+  .adv-btns { display:flex; gap:6px; }
+  .adv-btn { flex:1; padding:6px 4px; border:1px dashed #c5d3df; background:#fafcfd;
+    border-radius:6px; font-size:11px; color:#5e7286; cursor:pointer;
+    font-family:inherit; transition:all .15s; }
+  .adv-btn:hover { background:#f0f6fc; border-color:#8fb8dd; color:#3d7ab8; }
+  .adv-btn.active { background:#2b7fff; border-color:#2b7fff; color:#fff; border-style:solid; }
+  .adv-empty { font-size:11px; color:#a8b6c4; padding:4px 2px; }
+  .adv-note { font-size:10.5px; color:#93a3b2; margin-top:6px; line-height:1.5; }
+  .adv-search-hint { font-size:10.5px; color:#c77a1a; margin-top:5px; line-height:1.4; display:none; }
+  .adv-search-hint.show { display:block; }
+  .excl-radius-row { display:none; align-items:center; gap:6px; margin-top:6px;
+    font-size:11px; color:#66788a; }
+  .excl-radius-row.show { display:flex; }
+  .excl-radius-row select { flex:1; padding:4px 6px; border:1px solid #dde3e9; border-radius:5px;
+    font-size:11px; font-family:inherit; background:#fff; outline:none; }
+  .variant-row { display:none; align-items:flex-start; gap:6px; margin-top:8px;
+    font-size:10.5px; color:#66788a; line-height:1.4; cursor:pointer; }
+  .variant-row.show { display:flex; }
+  .variant-row input { margin-top:2px; flex-shrink:0; }
+
+  /* ===== 操作按钮 ===== */
+  .rp-actions { display:flex; gap:8px; margin-top:10px; }
+  .btn-primary { flex:1; padding:10px; border:none; border-radius:8px;
+    background:#1a2b3c; color:#fff; font-size:13px; font-weight:600;
+    cursor:pointer; font-family:inherit; }
+  .btn-primary:disabled { background:#b6c0c9; cursor:not-allowed; }
+  .btn-secondary { padding:10px 14px; border:1px solid #dde3e9; border-radius:8px;
+    background:#fff; color:#556; font-size:13px; cursor:pointer; font-family:inherit; }
+  .rp-hint { font-size:11.5px; color:#8494a4; margin-top:8px; line-height:1.5; }
+  .locate-start-btn { margin-top:8px; width:100%; padding:9px; border:1px solid #2b7fff;
+    border-radius:8px; background:#eef5ff; color:#1f6feb; font-size:12.5px;
+    font-weight:600; cursor:pointer; font-family:inherit; display:none; }
+  .locate-start-btn:hover { background:#e3efff; }
+
+  /* ===== 路线摘要 ===== */
+  .route-summary { margin-top:10px; padding:10px; background:#f6f9fb;
+    border-radius:8px; border:1px solid #e3ebf2; display:none; }
+  .route-summary.show { display:block; }
+  .rs-main { display:flex; align-items:baseline; gap:10px; margin-bottom:4px; }
+  .rs-dist { font-size:20px; font-weight:700; color:#1a2b3c; }
+  .rs-time { font-size:15px; font-weight:600; color:#2d7d5a; }
+  .rs-sub { font-size:11.5px; color:#7a8a9a; }
+  .nav-start-btn { margin-top:8px; width:100%; padding:10px; border:none; border-radius:8px;
+    background:#2d7d5a; color:#fff; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+
+  /* ===== 导航步骤 ===== */
+  .steps-panel { position:absolute; top:0; left:364px; bottom:0; width:320px; z-index:28;
+    background:#fff; box-shadow:2px 0 16px rgba(0,0,0,.08);
+    display:none; flex-direction:column; }
+  .steps-panel.show { display:flex; }
+  .steps-head { padding:12px 14px; border-bottom:1px solid #eef2f6;
+    font-size:13px; font-weight:700; color:#1a2b3c; display:flex; justify-content:space-between; }
+  .steps-list { overflow-y:auto; flex:1; }
+  .step-item { padding:11px 14px; border-bottom:1px solid #f4f7fa;
+    display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
+  .step-item:hover { background:#f8fbfd; }
+  .step-icon { font-size:19px; width:26px; text-align:center; flex-shrink:0; }
+  .step-body { flex:1; min-width:0; }
+  .step-txt { font-size:13px; color:#26323d; line-height:1.45; }
+  .step-meta { font-size:11px; color:#93a3b2; margin-top:3px; }
+
+  /* ===== 底部导航栏 ===== */
+  .nav-bar { position:absolute; bottom:0; left:0; right:0; z-index:40;
+    background:#12212f; color:#fff;
+    transform:translateY(100%); transition:transform .3s ease;
+    box-shadow:0 -4px 24px rgba(0,0,0,.28); }
+  .nav-bar.show { transform:translateY(0); }
+  .nb-main { display:flex; align-items:center; gap:16px; padding:14px 20px; }
+  .nb-icon { width:54px; height:54px; border-radius:12px; background:#22394d;
+    display:flex; align-items:center; justify-content:center; font-size:27px; flex-shrink:0; }
+  .nb-text { flex:1; min-width:0; }
+  .nb-dist { font-size:27px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .nb-instr { font-size:14px; color:#a9c0d4; margin-top:4px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nb-stop { padding:9px 16px; border:1px solid #40586d; background:transparent;
+    color:#dde8f0; border-radius:8px; font-size:13px; cursor:pointer; font-family:inherit; flex-shrink:0; }
+  .nb-mute { padding:9px 12px; border:1px solid #40586d; background:transparent;
+    color:#dde8f0; border-radius:8px; font-size:16px; cursor:pointer; flex-shrink:0; }
+  .nb-progress { height:3px; background:#2c4459; }
+  .nb-progress-bar { height:100%; background:#3fbf83; width:0%; transition:width .4s; }
+
+  /* ===== 地图按钮 ===== */
+  .locate-btn { position:absolute; right:12px; bottom:92px; z-index:25;
+    width:46px; height:46px; border-radius:50%; background:#fff; border:none;
+    cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.2);
+    display:flex; align-items:center; justify-content:center; font-size:21px;
+    transition: transform .15s, box-shadow .15s; }
+  .locate-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); }
+  .locate-btn:active { transform: scale(.93); }
+  .locate-btn.active { background:#2b7fff; }
+  .height-btn { position:absolute; right:12px; bottom:146px; z-index:25;
+    padding:9px 12px; border-radius:22px; background:#fff; border:none;
+    cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.2);
+    font-size:12px; font-family:inherit; color:#556; font-weight:600;
+    transition: all .15s; white-space:nowrap; }
+  .height-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); }
+  .height-btn.active { background:#d63031; color:#fff; }
+
+  .loc-info { position:absolute; right:66px; bottom:98px; z-index:26;
+    background:rgba(18,33,47,.92); color:#fff; font-size:11.5px;
+    padding:6px 12px; border-radius:8px; white-space:nowrap;
+    opacity:0; transition:opacity .3s; pointer-events:none;
+    font-variant-numeric: tabular-nums; }
+  .loc-info.show { opacity:1; }
+
+  .toast { position:absolute; left:50%; bottom:110px; transform:translateX(-50%);
+    z-index:50; background:rgba(18,33,47,.95); color:#fff;
+    padding:10px 20px; border-radius:8px; font-size:13px;
+    opacity:0; transition:opacity .3s; pointer-events:none;
+    max-width:90vw; text-align:center; line-height:1.6; white-space:pre-line; }
+  .toast.show { opacity:1; }
+
+  .credits { position:absolute; bottom:6px; left:10px; z-index:20; font-size:10px; color:#5a6b7a;
+    background:rgba(255,255,255,.85); padding:2px 7px; border-radius:4px; }
+
+  /* ===== POI 菜单 ===== */
+  .poi-menu-popup .maplibregl-popup-content {
+    padding: 0; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0,0,0,.22);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .poi-menu-popup .maplibregl-popup-tip { border-top-color: #fff; }
+  .poi-menu-head { padding: 10px 12px 8px; background: #f7fafc; border-bottom: 1px solid #e8eef4; }
+  .poi-menu-name { font-size: 13px; font-weight: 700; color: #1a2b3c;
+    line-height: 1.35; word-break: break-word; }
+  .poi-menu-cat { font-size: 10.5px; color: #8899aa; margin-top: 2px; }
+  .poi-menu-hint { font-size: 10px; color: #2b7fff; margin-top: 5px;
+    background: #eef5ff; padding: 3px 7px; border-radius: 5px; display: inline-block; }
+  .poi-menu-actions { padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .poi-act { padding: 8px 4px; border: 1px solid #dde3e9; border-radius: 7px;
+    background: #fff; font-size: 11.5px; color: #445566; cursor: pointer;
+    font-family: inherit; transition: all .12s; white-space: nowrap; }
+  .poi-act:hover { background: #f0f6fc; border-color: #9cc3e8; color: #2c5f8a; }
+  .poi-act-start { border-color: #a8ddc0; color: #1e7d4f; }
+  .poi-act-start:hover { background: #eefaf3; border-color: #22a06b; }
+  .poi-act-end { border-color: #f0b8bb; color: #b83038; }
+  .poi-act-end:hover { background: #fff1f1; border-color: #e5484d; }
+  .poi-act-rec { animation: recPulse 1.4s ease-in-out infinite; border-width: 2px; }
+  @keyframes recPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(43,127,255,.35); }
+    50%      { box-shadow: 0 0 0 5px rgba(43,127,255,0); }
+  }
+  /* 充电站标签 */
+  .cs-meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .cs-tag {
+    font-size:10px; padding:2px 6px; border-radius:5px;
+    background:#eef4f9; color:#4a6a8a; border:1px solid #d5e3ee;
+    white-space:nowrap;
+  }
+  .cs-tag.cs-price { background:#ecfdf5; color:#166534; border-color:#a7f3d0; font-weight:600; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<!-- 路线面板 -->
+<div class="route-panel">
+  <div class="rp-head"><span class="rp-title">路线规划</span></div>
+  <div class="rp-body">
+    <div class="rp-row">
+      <span class="dot start"></span>
+      <input class="rp-input" id="fromInput" placeholder="起点：输入地名或点地图" autocomplete="off">
+      <div class="suggest" id="fromSuggest"></div>
+    </div>
+    <div class="rp-row">
+      <span class="dot end"></span>
+      <input class="rp-input" id="toInput" placeholder="终点：输入地名或点地图" autocomplete="off">
+      <div class="suggest" id="toSuggest"></div>
+    </div>
+
+    <div class="rp-modes">
+      <button class="mode-btn active" data-mode="auto">🚗 驾车</button>
+      <button class="mode-btn" data-mode="bicycle">🚲 骑行</button>
+      <button class="mode-btn" data-mode="pedestrian">🚶 步行</button>
+    </div>
+
+    <!-- 车辆尺寸 -->
+    <div class="veh-section">
+      <div class="veh-toggle" id="vehToggle">
+        <span class="arrow">▶</span>
+        <span>车辆尺寸（避开限高路段）</span>
+        <span class="veh-badge" id="vehBadge">1.9m</span>
+      </div>
+      <div class="veh-body" id="vehBody">
+        <div class="veh-presets">
+          <button class="veh-preset active" data-h="1.9">小汽车 1.9m</button>
+          <button class="veh-preset" data-h="2.1">SUV 2.1m</button>
+          <button class="veh-preset" data-h="2.8">厢货 2.8m</button>
+          <button class="veh-preset" data-h="4.0">大货 4.0m</button>
+        </div>
+        <div class="veh-row"><label>车高</label>
+          <input type="number" id="vehHeight" value="1.9" min="1.0" max="6.0" step="0.1"><span>米</span></div>
+        <div class="veh-row"><label>车宽</label>
+          <input type="number" id="vehWidth" value="1.8" min="1.0" max="3.5" step="0.1"><span>米</span></div>
+        <div class="veh-note">超过限高的路段会自动避开（隧道/桥梁/限高杆）</div>
+      </div>
+    </div>
+
+    <!-- 途经点/排除区 -->
+    <div class="adv-section">
+      <div class="adv-toggle open" id="advToggle">
+        <span class="arrow">▶</span>
+        <span>途经点 / 排除区</span>
+        <span id="advBadge" style="display:none;background:#2b7fff;color:#fff;font-size:9.5px;padding:1px 6px;border-radius:9px;margin-left:auto"></span>
+      </div>
+      <div class="adv-body open" id="advBody">
+        <div class="adv-list" id="advList">
+          <div class="adv-empty">暂无途经点或排除区</div>
+        </div>
+        <div class="adv-btns">
+          <button class="adv-btn" id="addThroughBtn">＋ 必经点</button>
+          <button class="adv-btn" id="addExcludeBtn">＋ 排除区</button>
+          <button class="adv-btn" id="addRoadBtn">🚫 排除道路</button>
+        </div>
+        <div style="position:relative;margin-top:8px">
+          <input class="rp-input" id="advSearchInput" placeholder="输入地名搜索后添加…"
+                 autocomplete="off" style="width:100%;font-size:12px;padding:7px 9px">
+          <div class="suggest" id="advSuggest" style="left:0;right:0"></div>
+        </div>
+        <div class="adv-search-hint" id="advSearchHint"></div>
+        <div class="excl-radius-row" id="exclRadiusRow">
+          <span>排除半径</span>
+          <select id="exclRadius">
+            <option value="200">200 米</option>
+            <option value="500" selected>500 米</option>
+            <option value="1000">1 公里</option>
+            <option value="2000">2 公里</option>
+            <option value="5000">5 公里</option>
+          </select>
+        </div>
+        <label class="variant-row" id="variantRow">
+          <input type="checkbox" id="includeVariants">
+          <span>包含相邻路段（如 深南大道 → 深南中路/东路）</span>
+        </label>
+        <div class="adv-note">
+          <b>必经点</b>：路线一定经过这里<br>
+          <b>排除区</b>：路线绕开这个范围<br>
+          可直接搜索地名，或点「＋」后在地图上点选
+        </div>
+      </div>
+    </div>
+
+    <div class="rp-actions">
+      <button class="btn-primary" id="calcBtn">规划路线</button>
+      <button class="btn-secondary" id="clearBtn">清除</button>
+    </div>
+    <div class="route-summary" id="routeSummary">
+      <div class="rs-main">
+        <span class="rs-dist" id="rsDist">--</span>
+        <span class="rs-time" id="rsTime">--</span>
+      </div>
+      <div class="rs-sub" id="rsSub">--</div>
+      <button class="nav-start-btn" id="startNavBtn">开始导航</button>
+    </div>
+    <div class="rp-hint">点击地图或 POI 图标设置起终点</div>
+    <button class="locate-start-btn" id="locateStartBtn">📍 用我的位置作为起点</button>
+  </div>
+</div>
+
+<!-- 导航步骤 -->
+<div class="steps-panel" id="stepsPanel">
+  <div class="steps-head">
+    <span>导航步骤</span>
+    <span id="stepsCount" style="color:#93a3b2;font-weight:400"></span>
+  </div>
+  <div class="steps-list" id="stepsList"></div>
+</div>
+
+<button class="locate-btn" id="locateBtn" title="定位到我的位置">📍</button>
+<button class="height-btn" id="heightToggleBtn" title="显示/隐藏限高设施">🚧 限高</button>
+<button class="height-btn" id="csToggleBtn" title="显示/隐藏充电站" style="bottom:196px">⚡ 充电</button>
+<div class="loc-info" id="locInfo"></div>
+<div class="toast" id="toast"></div>
+
+<!-- 导航栏 -->
+<div class="nav-bar" id="navBar">
+  <div class="nb-progress"><div class="nb-progress-bar" id="nbProgress"></div></div>
+  <div class="nb-main">
+    <div class="nb-icon" id="nbIcon">➡️</div>
+    <div class="nb-text">
+      <div class="nb-dist" id="nbDist">--</div>
+      <div class="nb-instr" id="nbInstr">准备出发</div>
+    </div>
+    <button class="nb-mute" id="nbMute" title="静音/播报">🔊</button>
+    <button class="nb-stop" id="nbStop">结束</button>
+  </div>
+</div>
+
+<div class="credits">© OpenStreetMap contributors · Valhalla · <span id="buildVer" style="color:#8899aa">build —</span></div>
+
+<script src="/maplibre-gl.js"></script>
+<script src="/maneuver_zh.js"></script>
+<script src="/poi_icons.js"></script>
+
+<script>
+/* ===== 工具函数 ===== */
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg, ms = 2600) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ===== 已知有图标的 POI class ===== */
+const KNOWN_POI_CLASSES = [
+  'parking','bus','railway','entrance','gate','lift_gate','bollard','fuel',
+  'ferry_terminal','toll_booth','aeroway','airport','border_control','harbor',
+  'bicycle','taxi','restaurant','fast_food','cafe','bar','beer','bakery',
+  'ice_cream','drinking_water','shop','grocery','clothing_store','convenience',
+  'department_store','marketplace','hospital','clinic','pharmacy','doctors',
+  'dentist','veterinary','school','college','library','kindergarten','park',
+  'garden','playground','attraction','viewpoint','pitch','swimming_pool',
+  'running','fitness_centre','golf','sports_centre','museum','art_gallery',
+  'cinema','theatre','place_of_worship','cemetery','monument','castle',
+  'historic','bank','atm','post','police','fire_station','town_hall','office',
+  'information','toilets','shelter','lodging','car','laundry',
+  'hairdresser','stadium','music'
+];
+
+/* ===== 类别中文名 ===== */
+const CAT_ZH = {
+  'entrance/subway_entrance': '地铁口', 'entrance/': '入口',
+  'amenity/parking': '停车场', 'parking/': '停车场',
+  'amenity/toilets': '公共厕所', 'toilets/': '公共厕所',
+  'highway/bus_stop': '公交站', 'amenity/bus_station': '公交站',
+  'railway/subway': '地铁站', 'railway/station': '火车站',
+  'building/train_station': '火车站', 'amenity/taxi': '出租车站',
+  'amenity/fuel': '加油站', 'amenity/bicycle_parking': '自行车停放点',
+  'bakery': '面包店', 'amenity/restaurant': '餐厅', 'amenity/cafe': '咖啡馆',
+  'amenity/fast_food': '快餐', 'amenity/bar': '酒吧', 'amenity/pub': '酒吧',
+  'shop/bakery': '面包店', 'shop/coffee': '咖啡店', 'amenity/ice_cream': '冰淇淋店',
+  'shop/': '商店', 'shop/mall': '商场', 'shop/supermarket': '超市',
+  'shop/convenience': '便利店', 'shop/clothes': '服装店',
+  'shop/mobile_phone': '手机店', 'shop/electronics': '电器店',
+  'amenity/marketplace': '市场',
+  'amenity/hospital': '医院', 'amenity/clinic': '诊所',
+  'amenity/pharmacy': '药店', 'amenity/doctors': '诊所',
+  'amenity/dentist': '牙科', 'amenity/veterinary': '宠物医院',
+  'amenity/school': '学校', 'amenity/kindergarten': '幼儿园',
+  'amenity/university': '大学', 'amenity/college': '学院', 'amenity/library': '图书馆',
+  'leisure/park': '公园', 'leisure/playground': '游乐场',
+  'leisure/sports_centre': '体育场馆', 'leisure/garden': '花园',
+  'leisure/pitch': '运动场', 'leisure/swimming_pool': '游泳池',
+  'leisure/fitness_centre': '健身房',
+  'tourism/attraction': '景点', 'tourism/viewpoint': '观景点',
+  'tourism/museum': '博物馆', 'tourism/hotel': '酒店',
+  'tourism/gallery': '美术馆', 'amenity/cinema': '电影院',
+  'amenity/theatre': '剧院', 'amenity/arts_centre': '艺术中心',
+  'place_of_worship': '宗教场所', 'amenity/place_of_worship': '宗教场所',
+  'historic/monument': '纪念碑', 'historic/memorial': '纪念馆',
+  'amenity/bank': '银行', 'amenity/atm': 'ATM',
+  'amenity/post_office': '邮局', 'amenity/police': '派出所',
+  'amenity/fire_station': '消防站', 'amenity/townhall': '政府机构',
+  'amenity/community_centre': '社区中心', 'office/': '办公机构',
+  'office/government': '政府机关', 'office/company': '公司',
+  'man_made/bridge': '桥梁', 'man_made/tower': '塔',
+  'building/apartments': '公寓', 'building/office': '写字楼',
+  'building/commercial': '商业楼', 'building/residential': '住宅',
+  'building/yes': '建筑', 'highway/': '道路', 'place/': '地名',
+  /* 单 key（OpenMapTiles 的 poi class 直接用子类名） */
+  'cafe':'咖啡馆', 'restaurant':'餐厅', 'fast_food':'快餐', 'bar':'酒吧',
+  'pub':'酒吧', 'bakery':'面包店', 'ice_cream':'冰淇淋店', 'pub':'酒吧',
+  'bank':'银行', 'atm':'ATM', 'post_office':'邮局', 'post_box':'邮筒',
+  'police':'派出所', 'fire_station':'消防站', 'townhall':'政府机构',
+  'pharmacy':'药店', 'clinic':'诊所', 'hospital':'医院', 'dentist':'牙科',
+  'doctors':'诊所', 'veterinary':'宠物医院', 'school':'学校',
+  'kindergarten':'幼儿园', 'university':'大学', 'college':'学院',
+  'library':'图书馆', 'park':'公园', 'garden':'花园', 'playground':'游乐场',
+  'pitch':'运动场', 'swimming_pool':'游泳池', 'fitness_centre':'健身房',
+  'sports_centre':'体育场馆', 'golf':'高尔夫球场',
+  'museum':'博物馆', 'art_gallery':'美术馆', 'cinema':'电影院',
+  'theatre':'剧院', 'attraction':'景点', 'viewpoint':'观景点',
+  'zoo':'动物园', 'theme_park':'主题公园', 'hotel':'酒店', 'hostel':'旅舍',
+  'motel':'汽车旅馆', 'guest_house':'民宿', 'dormitory':'宿舍',
+  'parking':'停车场', 'bus_stop':'公交站', 'bus_station':'公交站',
+  'taxi':'出租车站', 'fuel':'加油站', 'charging_station':'充电站',
+  'subway_entrance':'地铁口', 'station':'车站', 'subway':'地铁站',
+  'supermarket':'超市', 'convenience':'便利店', 'mall':'商场',
+  'marketplace':'市场', 'greengrocer':'果蔬店', 'butcher':'肉店',
+  'clothes':'服装店', 'shoes':'鞋店', 'jewelry':'珠宝店',
+  'mobile_phone':'手机店', 'electronics':'电器店', 'furniture':'家具店',
+  'hardware':'五金店', 'florist':'花店', 'books':'书店',
+  'toilets':'公共厕所', 'shelter':'避雨棚', 'drinking_water':'饮水点',
+  'bicycle_parking':'自行车停放点', 'bicycle_rental':'自行车租赁',
+  'car_rental':'租车', 'car_sharing':'共享汽车', 'car_repair':'汽修',
+  'laundry':'洗衣店', 'dry_cleaning':'干洗店',
+  'information':'信息点', 'community_centre':'社区中心',
+  'place_of_worship':'宗教场所', 'cemetery':'墓地', 'monument':'纪念碑',
+  'memorial':'纪念馆', 'castle':'城堡', 'ruins':'遗址',
+  'office':'办公机构', 'company':'公司', 'government':'政府机关',
+  'embassy':'大使馆', 'diplomatic':'外交机构',
+  'bollard':'隔离柱', 'gate':'大门', 'lift_gate':'道闸', 'entrance':'入口',
+  'crossing':'人行横道', 'elevator':'电梯', 'steps':'台阶',
+  'tower':'塔', 'bridge':'桥梁', 'water_tower':'水塔',
+  'waste_basket':'垃圾桶', 'recycling':'回收点', 'bench':'长椅',
+  'hairdresser':'理发店', 'stadium':'体育场', 'music':'音乐场所',
+  'convenience_store':'便利店', 'sports':'运动场所', 'entertainment':'娱乐场所'
+};
+
+function poiDisplayName(props) {
+  const raw = props['name:zh'] || props.name || props['name:en'] || '';
+  if (!raw || /^\d+$/.test(raw.trim())) {
+    const cls = props.class || '';
+    const sub = props.subclass || '';
+    const key = `${cls}/${sub}`;
+    if (CAT_ZH[key]) return CAT_ZH[key] + (raw ? ` ${raw}` : '');
+    for (const k of Object.keys(CAT_ZH)) {
+      if (k.endsWith('/') && cls === k.slice(0,-1)) return CAT_ZH[k] + (raw ? ` ${raw}` : '');
+    }
+    if (CAT_ZH[sub]) return CAT_ZH[sub] + (raw ? ` ${raw}` : '');
+    return raw ? `${cls || '地点'} ${raw}` : (cls || '未命名地点');
+  }
+  return raw;
+}
+
+/* ===== 地图样式 ===== */
+const style = {
+  version: 8,
+  name: 'Guangdong OSM Nav',
+  glyphs: 'http://localhost:8090/fonts/{fontstack}/{range}.pbf',
+  sprite: 'http://localhost:8090/sprites/ospoi?v=3',
+  sources: { omt: { type: 'vector', url: 'http://localhost:8090/tiles.json' } },
+  layers: [
+    { id:'background', type:'background', paint:{ 'background-color':'#dceaf2' } },
+    { id:'landuse', type:'fill', source:'omt','source-layer':'landuse',
+      paint:{ 'fill-color':['match',['get','class'],'residential','#e8e4dc','commercial','#e4e0d8','industrial','#e6e2da','cemetery','#dfe8df','hospital','#f2e8e8','school','#e8ecf2','#e6e2da'],'fill-opacity':.85 } },
+    { id:'water', type:'fill', source:'omt','source-layer':'water', paint:{ 'fill-color':'#a9cfe3' } },
+    { id:'waterway', type:'line', source:'omt','source-layer':'waterway',
+      paint:{ 'line-color':'#a9cfe3','line-width':['interpolate',['linear'],['zoom'],8,.5,14,2] } },
+    { id:'park', type:'fill', source:'omt','source-layer':'park', paint:{ 'fill-color':'#cfe3c8','fill-opacity':.9 } },
+    { id:'landcover', type:'fill', source:'omt','source-layer':'landcover',
+      paint:{ 'fill-color':'#d5e5cc','fill-opacity':['interpolate',['linear'],['zoom'],7,.3,12,.7] } },
+    { id:'building', type:'fill', source:'omt','source-layer':'building', minzoom:13,
+      paint:{ 'fill-color':'#d9d4cc','fill-outline-color':'#b8b2a8','fill-opacity':.92 } },
+    { id:'road-minor', type:'line', source:'omt','source-layer':'transportation',
+      filter:['all',['in',['get','class'],['literal',['minor','service','track','path']]],['!=',['get','brunnel'],'bridge']], minzoom:12,
+      paint:{ 'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],12,.5,16,4] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'road-mid', type:'line', source:'omt','source-layer':'transportation',
+      filter:['all',['in',['get','class'],['literal',['secondary','tertiary']]],['!=',['get','brunnel'],'bridge']],
+      paint:{ 'line-color':['interpolate',['linear'],['zoom'],6,'#f6e5b8',10,'#fde8a8',14,'#ffffff'],
+              'line-width':['interpolate',['linear'],['zoom'],6,.5,10,1.5,14,3.5] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'road-major', type:'line', source:'omt','source-layer':'transportation',
+      filter:['all',['in',['get','class'],['literal',['primary','trunk']]],['!=',['get','brunnel'],'bridge']],
+      paint:{ 'line-color':['interpolate',['linear'],['zoom'],5,'#fbd45c',9,'#fcc94a',14,'#f9b83e'],
+              'line-width':['interpolate',['linear'],['zoom'],5,.8,9,2.2,14,5] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'road-motorway', type:'line', source:'omt','source-layer':'transportation',
+      filter:['all',['==',['get','class'],'motorway'],['!=',['get','brunnel'],'bridge']],
+      paint:{ 'line-color':['interpolate',['linear'],['zoom'],4,'#f08a5d',9,'#ef7d4d',14,'#e86b38'],
+              'line-width':['interpolate',['linear'],['zoom'],4,1,9,3,14,6.5] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'bridge-shadow', type:'line', source:'omt','source-layer':'transportation',
+      filter:['==',['get','brunnel'],'bridge'], minzoom:12,
+      paint:{ 'line-color':'#4a7a99','line-width':['interpolate',['linear'],['zoom'],12,3,16,9],
+              'line-blur':2,'line-opacity':0.32,'line-translate':[1.5,2.5] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'bridge-casing', type:'line', source:'omt','source-layer':'transportation',
+      filter:['==',['get','brunnel'],'bridge'], minzoom:11,
+      paint:{ 'line-color':'#3d8bb8','line-width':['interpolate',['linear'],['zoom'],11,2,16,8] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'bridge-fill', type:'line', source:'omt','source-layer':'transportation',
+      filter:['==',['get','brunnel'],'bridge'], minzoom:11,
+      paint:{ 'line-color':['match',['get','class'],'motorway','#4ea8de','trunk','#5fc3e4',
+              'primary','#5fc3e4','path','#7fd4f0','#a8e0f5'],
+              'line-width':['interpolate',['linear'],['zoom'],11,1.2,16,5.5] },
+      layout:{ 'line-cap':'round','line-join':'round' } },
+    { id:'tunnel-fill', type:'line', source:'omt','source-layer':'transportation',
+      filter:['==',['get','brunnel'],'tunnel'], minzoom:11,
+      paint:{ 'line-color':['match',['get','class'],'motorway','#b06a48','trunk','#c0a060','primary','#c0a060','#9aa8b4'],
+              'line-width':['interpolate',['linear'],['zoom'],11,1.5,16,5],
+              'line-dasharray':[2,2],'line-opacity':0.75 },
+      layout:{ 'line-cap':'butt','line-join':'round' } },
+    { id:'road-rail', type:'line', source:'omt','source-layer':'transportation',
+      filter:['==',['get','class'],'rail'], minzoom:9,
+      paint:{ 'line-color':'#9aa3ab','line-width':1,'line-dasharray':[2,2] } },
+    { id:'road-label', type:'symbol', source:'omt','source-layer':'transportation_name', minzoom:12,
+      layout:{ 'symbol-placement':'line',
+        'text-field':['coalesce',['get','name:zh'],['get','name'],['get','name:latin']],
+        'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],12,9,16,13],
+        'symbol-spacing':300,'text-rotation-alignment':'map','text-pitch-alignment':'viewport' },
+      paint:{ 'text-color':'#3d4a56','text-halo-color':'rgba(255,255,255,.9)','text-halo-width':1.2 } },
+    { id:'water-name', type:'symbol', source:'omt','source-layer':'water_name', minzoom:9,
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name']],'text-font':['Noto Sans Italic'],
+        'text-size':['interpolate',['linear'],['zoom'],9,10,14,14],'text-max-width':7 },
+      paint:{ 'text-color':'#5b8ba8','text-halo-color':'rgba(255,255,255,.7)','text-halo-width':1 } },
+
+    // POI：已知类型带图标
+    { id:'poi-icon', type:'symbol', source:'omt','source-layer':'poi', minzoom:13,
+      filter:['in',['get','class'],['literal',KNOWN_POI_CLASSES]],
+      layout:{ 'icon-image': POI_ICON,
+        'icon-size':['interpolate',['linear'],['zoom'],13,0.5,16,0.75,18,0.9],
+        'icon-allow-overlap':false,'icon-padding':1,'icon-optional':true,
+        'text-field':['coalesce',['get','name:zh'],['get','name'],['get','name:en']],
+        'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],13,9.5,17,12.5],
+        'text-offset':[0,1.25],'text-anchor':'top','text-max-width':8,
+        'text-optional':true,'text-padding':2 },
+      paint:{ 'text-color':'#2f3a4a','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.5 } },
+
+    // POI：other 类型只显示文字，z16+
+    { id:'poi-other', type:'symbol', source:'omt','source-layer':'poi', minzoom:16,
+      filter:['!',['in',['get','class'],['literal',KNOWN_POI_CLASSES]]],
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name'],['get','name:en']],
+        'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],16,10,20,13],
+        'text-max-width':8,'text-padding':3,'text-allow-overlap':false,'text-optional':true },
+      paint:{ 'text-color':'#5a6a7a','text-halo-color':'rgba(255,255,255,.92)','text-halo-width':1.4 } },
+
+    { id:'aerodrome', type:'symbol', source:'omt','source-layer':'aerodrome_label', minzoom:9,
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name'],['get','iata']],
+        'text-font':['Noto Sans Bold'],'text-size':['interpolate',['linear'],['zoom'],9,10,14,14],
+        'text-offset':[0,.8],'text-anchor':'top','text-max-width':8 },
+      paint:{ 'text-color':'#1d4ed8','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.5 } },
+    { id:'housenumber', type:'symbol', source:'omt','source-layer':'housenumber', minzoom:15,
+      layout:{ 'text-field':['get','housenumber'],'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],15,9,17,11] },
+      paint:{ 'text-color':'#6b7a88','text-halo-color':'rgba(255,255,255,.85)','text-halo-width':1 } },
+    { id:'boundary', type:'line', source:'omt','source-layer':'boundary', minzoom:4,
+      paint:{ 'line-color':'#a08fb8','line-width':['interpolate',['linear'],['zoom'],4,.6,8,1.1,14,1.8],
+        'line-dasharray':[3,2],'line-opacity':.8 } },
+    { id:'place-city', type:'symbol', source:'omt','source-layer':'place',
+      filter:['in',['get','class'],['literal',['city']]],
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name']],'text-font':['Noto Sans Bold'],
+        'text-size':['interpolate',['linear'],['zoom'],4,11,8,15,14,22],'text-max-width':8,'text-padding':4 },
+      paint:{ 'text-color':'#22303d','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.6 } },
+    { id:'place-town', type:'symbol', source:'omt','source-layer':'place',
+      filter:['in',['get','class'],['literal',['town']]],
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name']],'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],8,11,14,16],'text-max-width':8,'text-padding':2 },
+      paint:{ 'text-color':'#33434f','text-halo-color':'rgba(255,255,255,.92)','text-halo-width':1.3 } },
+    { id:'place-village', type:'symbol', source:'omt','source-layer':'place',
+      filter:['in',['get','class'],['literal',['village','hamlet','suburb','quarter']]], minzoom:12,
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name']],'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],12,10,16,13],'text-max-width':8 },
+      paint:{ 'text-color':'#4a5866','text-halo-color':'rgba(255,255,255,.9)','text-halo-width':1.1 } },
+    { id:'peak', type:'symbol', source:'omt','source-layer':'mountain_peak', minzoom:10,
+      layout:{ 'text-field':['coalesce',['get','name:zh'],['get','name']],'text-font':['Noto Sans Italic'],
+        'text-size':10.5,'text-offset':[0,.6],'text-anchor':'top','text-max-width':6 },
+      paint:{ 'text-color':'#5a6b5a','text-halo-color':'rgba(255,255,255,.85)','text-halo-width':1 } }
+  ]
+};
+
+const map = new maplibregl.Map({
+  container:'map', style,
+  center:[113.5,23.2], zoom:7.2, minZoom:3, maxZoom:16,
+  attributionControl:false, maxPitch:60
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch:true }), 'top-right');
+map.addControl(new maplibregl.ScaleControl({ maxWidth:110, unit:'metric' }), 'bottom-left');
+
+/* ===== 状态 ===== */
+const state = {
+  from:null, to:null, mode:'auto',
+  route:null, routeCoords:[],
+  navActive:false, navStepIdx:0, navMuted:false,
+  currentLoc:null, watchId:null,
+  lastSpokenIdx:-1, lastSpokenDist:Infinity,
+  throughPoints: [], excludeZones: [], excludeRoads: [],
+  picking: null,
+  veh: { height: 1.9, width: 1.8 }
+};
+
+const fromInput = document.getElementById('fromInput');
+const toInput = document.getElementById('toInput');
+const calcBtn = document.getElementById('calcBtn');
+const summaryEl = document.getElementById('routeSummary');
+const stepsPanel = document.getElementById('stepsPanel');
+const stepsList = document.getElementById('stepsList');
+
+/* ===== 模式切换 ===== */
+document.querySelectorAll('.mode-btn').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.mode-btn').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    state.mode = b.dataset.mode;
+    if (state.route) calcRoute();
+  };
+});
+
+/* ===== 车辆尺寸 ===== */
+const vehToggle = document.getElementById('vehToggle');
+const vehBody = document.getElementById('vehBody');
+const vehBadge = document.getElementById('vehBadge');
+const vehHeight = document.getElementById('vehHeight');
+const vehWidth = document.getElementById('vehWidth');
+
+vehToggle.onclick = () => {
+  vehToggle.classList.toggle('open');
+  vehBody.classList.toggle('open');
+};
+
+function updateVeh() {
+  const h = parseFloat(vehHeight.value) || 1.9;
+  const w = parseFloat(vehWidth.value) || 1.8;
+  state.veh = { height: Math.min(Math.max(h,1.0),6.0), width: Math.min(Math.max(w,1.0),3.5) };
+  vehBadge.textContent = state.veh.height.toFixed(1) + 'm';
+  document.querySelectorAll('.veh-preset').forEach(b => {
+    b.classList.toggle('active', Math.abs(parseFloat(b.dataset.h) - state.veh.height) < 0.05);
+  });
+}
+vehHeight.addEventListener('input', updateVeh);
+vehWidth.addEventListener('input', updateVeh);
+document.querySelectorAll('.veh-preset').forEach(b => {
+  b.onclick = () => { vehHeight.value = b.dataset.h; updateVeh(); if (state.route) calcRoute(); };
+});
+updateVeh();
+
+/* ===== 途经点 / 排除区 ===== */
+const advToggle = document.getElementById('advToggle');
+const advBody = document.getElementById('advBody');
+const advList = document.getElementById('advList');
+const advBadge = document.getElementById('advBadge');
+const addThroughBtn = document.getElementById('addThroughBtn');
+const addExcludeBtn = document.getElementById('addExcludeBtn');
+const addRoadBtn = document.getElementById('addRoadBtn');
+const exclRadiusRow = document.getElementById('exclRadiusRow');
+const advSearchInput = document.getElementById('advSearchInput');
+const advSuggest = document.getElementById('advSuggest');
+const advSearchHint = document.getElementById('advSearchHint');
+const variantRow = document.getElementById('variantRow');
+const includeVariants = document.getElementById('includeVariants');
+let advAddMode = 'through';
+
+advToggle.onclick = () => {
+  advToggle.classList.toggle('open');
+  advBody.classList.toggle('open');
+};
+
+advSearchInput.addEventListener('input', () => {
+  const v = advSearchInput.value.trim();
+  if (v) {
+    advSearchHint.textContent = '⚠️「' + v + '」还没添加，请从下拉列表中选择，或按回车';
+    advSearchHint.classList.add('show');
+  } else {
+    advSearchHint.classList.remove('show');
+  }
+});
+
+function setPicking(mode) {
+  state.picking = mode;
+  addThroughBtn.classList.toggle('active', mode === 'through');
+  addExcludeBtn.classList.toggle('active', mode === 'exclude');
+  addRoadBtn.classList.toggle('active', mode === 'road');
+  variantRow.classList.toggle('show', mode === 'road');
+  if (mode === 'through') toast('请在地图上点击要经过的位置', 4000);
+  else if (mode === 'exclude') toast('请在地图上点击要绕开的中心位置', 4000);
+  map.getCanvas().style.cursor = (mode === 'through' || mode === 'exclude') ? 'crosshair' : '';
+}
+
+addThroughBtn.onclick = () => {
+  const on = state.picking !== 'through';
+  setPicking(on ? 'through' : null);
+  if (on) { advAddMode = 'through'; advSearchInput.value = ''; advSearchInput.placeholder = '输入地名搜索后添加…'; }
+  exclRadiusRow.classList.remove('show');
+};
+
+addExcludeBtn.onclick = () => {
+  const on = state.picking !== 'exclude';
+  setPicking(on ? 'exclude' : null);
+  if (on) { advAddMode = 'exclude'; advSearchInput.value = ''; advSearchInput.placeholder = '输入地名搜索后添加…'; }
+  exclRadiusRow.classList.toggle('show', on);
+};
+
+addRoadBtn.onclick = () => {
+  const on = state.picking !== 'road';
+  setPicking(on ? 'road' : null);
+  if (on) {
+    advAddMode = 'road';
+    advSearchInput.value = '';
+    advSearchInput.focus();
+    advSearchInput.placeholder = '输入道路名，如「留仙大道」';
+    toast('输入道路名后选中，将排除整条路', 4000);
+  } else {
+    advSearchInput.value = '';
+    advSearchInput.placeholder = '输入地名搜索后添加…';
+  }
+  exclRadiusRow.classList.remove('show');
+};
+
+function addAdvPoint(pt, name) {
+  if (advAddMode === 'through') {
+    state.throughPoints.push(pt);
+    toast('已添加必经点：' + (name || '地图选点'), 2400);
+  } else {
+    const radius = parseInt(document.getElementById('exclRadius').value, 10);
+    state.excludeZones.push({ ...pt, radius });
+    toast('已添加排除区：' + (name || '地图选点') + '（' + radius + 'm）', 2600);
+  }
+  advSearchInput.value = '';
+  advSearchHint.classList.remove('show');
+  renderAdv();
+  map.flyTo({ center:[pt.lng, pt.lat], zoom:14, duration:800 });
+  if (state.route) calcRoute();
+}
+
+async function addExcludeRoad(roadName) {
+  if (state.excludeRoads.some(x => x.name === roadName)) {
+    toast('「' + roadName + '」已经在排除列表里', 2600);
+    return;
+  }
+  const useVariants = includeVariants && includeVariants.checked;
+  toast('正在生成「' + roadName + '」的走廊…', 3000);
+  try {
+    const url = '/road-corridor?name=' + encodeURIComponent(roadName) + '&width=40' + (useVariants ? '&variants=1' : '');
+    const r = await fetch(url);
+    const j = await r.json();
+    if (j.error) { toast('生成失败：' + j.error, 4000); return; }
+    state.excludeRoads.push({
+      name: roadName, matchedNames: j.matchedNames, polygons: j.polygons,
+      stats: { segments:j.segments, lengthKm:j.totalLengthKm, areaKm2:j.areaKm2,
+               perimeterKm:j.perimeterKm, matchMode:j.matchMode }
+    });
+    renderAdv();
+    advSearchInput.value = '';
+    advSearchHint.classList.remove('show');
+    const modeTxt = j.matchMode === 'direction-variants'
+      ? '（含相邻路段：' + j.matchedNames.slice(0,3).join('/') + (j.matchedNames.length>3?'…':'') + '）' : '';
+    toast('已排除「' + roadName + '」：' + j.segments + ' 段 / ' + j.totalLengthKm + ' km ' + modeTxt, 4500);
+    fitToRoadPolygons(j.polygons);
+    if (state.route) calcRoute();
+  } catch (e) {
+    toast('请求失败：' + e.message, 4000);
+  }
+}
+
+function fitToRoadPolygons(polys) {
+  if (!polys || !polys.length) return;
+  let minLon=Infinity,minLat=Infinity,maxLon=-Infinity,maxLat=-Infinity;
+  polys.forEach(p => p.forEach(pt => {
+    if (pt[0]<minLon) minLon=pt[0]; if (pt[0]>maxLon) maxLon=pt[0];
+    if (pt[1]<minLat) minLat=pt[1]; if (pt[1]>maxLat) maxLat=pt[1];
+  }));
+  map.fitBounds([[minLon,minLat],[maxLon,maxLat]],
+    { padding:{ top:100, bottom:140, left:380, right:60 }, duration:900 });
+}
+
+function renderAdv() {
+  const tf = state.throughPoints.map((p,i) => ({
+    type:'Feature', geometry:{ type:'Point', coordinates:[p.lng,p.lat] }, properties:{ label:String(i+1) }
+  }));
+  map.getSource('throughs')?.setData({ type:'FeatureCollection', features:tf });
+
+  const ef = [];
+  state.excludeZones.forEach((z,i) => {
+    const R=6378137, pts=[], steps=64;
+    for (let k=0;k<=steps;k++) {
+      const a=(k/steps)*2*Math.PI;
+      const dLat=(z.radius*Math.cos(a))/R*180/Math.PI;
+      const dLng=(z.radius*Math.sin(a))/(R*Math.cos(z.lat*Math.PI/180))*180/Math.PI;
+      pts.push([z.lng+dLng, z.lat+dLat]);
+    }
+    ef.push({ type:'Feature', geometry:{ type:'Polygon', coordinates:[pts] }, properties:{ label:'排除'+(i+1) } });
+  });
+  state.excludeRoads.forEach(road => {
+    (road.polygons||[]).forEach(poly => {
+      ef.push({ type:'Feature', geometry:{ type:'Polygon', coordinates:[poly] }, properties:{ label:'🚫'+road.name } });
+    });
+  });
+  map.getSource('excludes')?.setData({ type:'FeatureCollection', features:ef });
+
+  advList.innerHTML = '';
+  const total = state.throughPoints.length + state.excludeZones.length + state.excludeRoads.length;
+  if (total === 0) {
+    advList.innerHTML = '<div class="adv-empty">暂无途经点或排除区</div>';
+  } else {
+    state.throughPoints.forEach((p,i) => {
+      const row = document.createElement('div');
+      row.className = 'adv-item';
+      row.innerHTML = '<span class="idx">'+(i+1)+'</span><span class="lbl">'+p.lat.toFixed(4)+', '+p.lng.toFixed(4)+'</span><button class="del">×</button>';
+      row.querySelector('.del').onclick = ev => { ev.stopPropagation(); state.throughPoints.splice(i,1); renderAdv(); if (state.route) calcRoute(); };
+      advList.appendChild(row);
+    });
+    state.excludeZones.forEach((z,i) => {
+      const row = document.createElement('div');
+      row.className = 'adv-item excl';
+      const rt = z.radius>=1000 ? (z.radius/1000).toFixed(1)+'km' : z.radius+'m';
+      row.innerHTML = '<span class="idx">'+(i+1)+'</span><span class="lbl">'+z.lat.toFixed(4)+', '+z.lng.toFixed(4)+' · '+rt+'</span><button class="del">×</button>';
+      row.querySelector('.del').onclick = ev => { ev.stopPropagation(); state.excludeZones.splice(i,1); renderAdv(); if (state.route) calcRoute(); };
+      advList.appendChild(row);
+    });
+    state.excludeRoads.forEach((road,i) => {
+      const row = document.createElement('div');
+      row.className = 'adv-item excl';
+      const st = road.stats || {};
+      row.innerHTML = '<span class="idx">🚫</span><span class="lbl">'+escapeHtml(road.name)+' · '+(st.segments||0)+'段 '+(st.lengthKm||0)+'km</span><button class="del">×</button>';
+      row.querySelector('.del').onclick = ev => { ev.stopPropagation(); state.excludeRoads.splice(i,1); renderAdv(); if (state.route) calcRoute(); };
+      advList.appendChild(row);
+    });
+  }
+  if (total > 0) { advBadge.style.display='inline-block'; advBadge.textContent=total; }
+  else advBadge.style.display='none';
+}
+
+/* ===== 搜索建议 ===== */
+const KIND_ICON = { 'poi':'📍','road':'🛣️','place':'🏙️','water':'💧','other':'📌' };
+const CAT_ICON = {
+  'tourism/attraction':'🎡','tourism/museum':'🏛️','tourism/viewpoint':'👁️','tourism/hotel':'🏨',
+  'leisure/park':'🌳','leisure/sports_centre':'🏟️','amenity/university':'🎓','amenity/college':'🎓',
+  'amenity/school':'🏫','amenity/hospital':'🏥','amenity/airport':'✈️','amenity/bus_station':'🚌',
+  'amenity/restaurant':'🍽️','amenity/cafe':'☕','amenity/library':'📚','amenity/townhall':'🏛️',
+  'amenity/police':'🚓','amenity/parking':'🅿️','railway/station':'🚆','railway/subway':'🚇',
+  'highway/bus_stop':'🚏','shop/mall':'🛍️','building/office':'🏢','building/commercial':'🏢',
+  'building/train_station':'🚉','building/apartments':'🏬','highway/motorway':'🛣️',
+  'highway/primary':'🛣️','highway/secondary':'🛣️','highway/tertiary':'🛣️','highway/residential':'🛣️',
+  'highway/pedestrian':'🚶','place/city':'🏙️','place/town':'🏘️','place/village':'🏡',
+  'place/suburb':'🏙️','place/neighbourhood':'🏘️'
+};
+function iconFor(r) {
+  return CAT_ICON[r.category+'/'+r.subclass] || KIND_ICON[r.kind] || '📌';
+}
+
+function setupSuggest(input, panel, onSelect, opts = {}) {
+  let timer=null, results=[], activeIdx=-1, lastQuery='';
+
+  function hide() { panel.classList.remove('show'); panel.innerHTML=''; activeIdx=-1; }
+
+  function render(list, query) {
+    results = list; activeIdx = -1;
+    if (!list.length) {
+      const dbg = query ? '<div style="font-size:9px;color:#c5d0da;margin-top:3px">查询：「'+escapeHtml(query)+'」('+[...query].length+'字符)</div>' : '';
+      panel.innerHTML = '<div class="suggest-empty">没有找到匹配的地名'+dbg+'</div>';
+      panel.classList.add('show'); return;
+    }
+    panel.innerHTML = '';
+    list.forEach((r,i) => {
+      const item = document.createElement('div');
+      item.className = 'suggest-item';
+      let meta;
+      if (r.kind === 'road') {
+        if (advAddMode === 'road') meta = '道路 · 点击排除整条路';
+        else if (advAddMode === 'exclude') meta = '道路 · 点击将排除整条路';
+        else meta = '道路';
+      } else if (r.kind === 'place') meta = '地名';
+      else if (r.kind === 'water') meta = '水系';
+      else meta = r.category ? (r.category + (r.subclass && r.subclass!==r.category ? ' · '+r.subclass : '')) : '地点';
+      item.innerHTML = '<span class="s-icon">'+iconFor(r)+'</span><span class="s-body"><div class="s-name">'+escapeHtml(r.name)+'</div><div class="s-meta">'+escapeHtml(meta)+'</div></span>';
+      item.onmousedown = ev => { ev.preventDefault(); choose(r); };
+      panel.appendChild(item);
+    });
+    panel.classList.add('show');
+  }
+
+  function choose(r) { hide(); input.value = r.name; lastQuery = r.name; onSelect(r, input); }
+
+  function highlight(d) {
+    const items = panel.querySelectorAll('.suggest-item');
+    if (!items.length) return;
+    activeIdx = (activeIdx + d + items.length) % items.length;
+    items.forEach((el,i) => el.classList.toggle('active', i===activeIdx));
+    items[activeIdx].scrollIntoView({ block:'nearest' });
+  }
+
+  async function doSearch(q) {
+    if (!q) { hide(); return; }
+    panel.innerHTML = '<div class="suggest-loading">搜索中…</div>';
+    panel.classList.add('show');
+    try {
+      let url = '/search?q=' + encodeURIComponent(q) + '&limit=10';
+      const kf = typeof opts.kindFilter === 'function' ? opts.kindFilter() : opts.kindFilter;
+      if (kf) url += '&kind=' + encodeURIComponent(kf);
+      const r = await fetch(url);
+      const j = await r.json();
+      if (input.value.trim() !== q) return;
+      render(j.results || [], q);
+    } catch (e) {
+      panel.innerHTML = '<div class="suggest-empty">搜索失败</div>';
+    }
+  }
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    if (q === lastQuery) return;
+    clearTimeout(timer);
+    if (!q) { hide(); return; }
+    timer = setTimeout(() => doSearch(q), 180);
+  });
+
+  input.addEventListener('keydown', e => {
+    if (!panel.classList.contains('show')) { if (e.key==='ArrowDown') doSearch(input.value.trim()); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); highlight(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(-1); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (activeIdx>=0 && results[activeIdx]) choose(results[activeIdx]);
+      else if (results.length) choose(results[0]);
+    } else if (e.key === 'Escape') { hide(); input.blur(); }
+  });
+
+  input.addEventListener('blur', () => setTimeout(hide, 180));
+  input.addEventListener('focus', () => { if (input.value.trim() && results.length) panel.classList.add('show'); });
+
+  document.addEventListener('mousedown', e => {
+    if (!panel.classList.contains('show')) return;
+    if (panel.contains(e.target) || e.target === input) return;
+    hide();
+  }, true);
+}
+
+function applyPlaceToEndpoint(which, r) {
+  const pt = { lng: r.lon, lat: r.lat };
+  if (which === 'from') { state.from = pt; fromInput.value = r.name; toast('起点：'+r.name, 2400); }
+  else { state.to = pt; toInput.value = r.name; toast('终点：'+r.name, 2400); }
+  drawEndpoints();
+  map.flyTo({ center:[r.lon,r.lat], zoom:15, duration:900 });
+}
+setupSuggest(fromInput, document.getElementById('fromSuggest'), r => applyPlaceToEndpoint('from', r));
+setupSuggest(toInput, document.getElementById('toSuggest'), r => applyPlaceToEndpoint('to', r));
+fromInput.addEventListener('input', () => { state.from = null; });
+toInput.addEventListener('input', () => { state.to = null; });
+setupSuggest(advSearchInput, advSuggest, async r => {
+  if (advAddMode === 'road') await addExcludeRoad(r.name);
+  else if (advAddMode === 'exclude' && r.kind === 'road') {
+    toast('检测到道路「'+r.name+'」，将排除整条路', 3200);
+    await addExcludeRoad(r.name);
+  } else addAdvPoint({ lng:r.lon, lat:r.lat }, r.name);
+}, { kindFilter: () => (advAddMode === 'road' ? 'road' : null) });
+
+/* ===== 地图加载完成 ===== */
+map.on('load', () => {
+  map.addSource('route', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('endpoints', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('position', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('accuracy', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('throughs', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+  map.addSource('excludes', { type:'geojson', data:{ type:'FeatureCollection', features:[] } });
+
+  map.addLayer({ id:'route-casing', type:'line', source:'route',
+    layout:{ 'line-cap':'round','line-join':'round' },
+    paint:{ 'line-color':'#0b3d91','line-width':['interpolate',['linear'],['zoom'],6,4,12,8,18,14],'line-opacity':.35 } });
+  map.addLayer({ id:'route-line', type:'line', source:'route',
+    layout:{ 'line-cap':'round','line-join':'round' },
+    paint:{ 'line-color':'#2b7fff','line-width':['interpolate',['linear'],['zoom'],6,2.5,12,5,18,9] } });
+  map.addLayer({ id:'route-endpoints', type:'circle', source:'endpoints',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,9],'circle-color':['get','color'],
+      'circle-stroke-color':'#fff','circle-stroke-width':2.5 } });
+
+  map.addLayer({ id:'user-accuracy', type:'fill', source:'accuracy',
+    paint:{ 'fill-color':'#2b7fff','fill-opacity':0.10,'fill-outline-color':'#2b7fff' } });
+  map.addLayer({ id:'user-pulse', type:'circle', source:'position',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,14,14,30,18,60],
+      'circle-color':'#2b7fff','circle-opacity':0.22,'circle-pitch-alignment':'map' } });
+  map.addLayer({ id:'user-halo', type:'circle', source:'position',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,7,14,14,18,22],
+      'circle-color':'#ffffff','circle-opacity':0.95,'circle-pitch-alignment':'map' } });
+  map.addLayer({ id:'user-dot', type:'circle', source:'position',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,9,18,14],
+      'circle-color':'#1f6feb','circle-stroke-color':'#ffffff','circle-stroke-width':2.5,
+      'circle-pitch-alignment':'map' } });
+  map.addLayer({ id:'user-heading', type:'symbol', source:'position',
+    filter:['has','heading'],
+    layout:{ 'text-field':'▲','text-size':['interpolate',['linear'],['zoom'],6,14,14,26,18,34],
+      'text-rotate':['get','heading'],'text-rotation-alignment':'map',
+      'text-allow-overlap':true,'text-offset':[0,-0.9],'text-anchor':'bottom' },
+    paint:{ 'text-color':'#1f6feb','text-halo-color':'#fff','text-halo-width':1.2 } });
+
+  map.addLayer({ id:'through-halo', type:'circle', source:'throughs',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,7,14,11,18,15],
+      'circle-color':'#2b7fff','circle-opacity':0.18 } });
+  map.addLayer({ id:'through-ring', type:'circle', source:'throughs',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,7.5,18,10],
+      'circle-color':'rgba(255,255,255,0)','circle-stroke-color':'#2b7fff','circle-stroke-width':2.5 } });
+  map.addLayer({ id:'through-dot', type:'circle', source:'throughs',
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,1.8,14,3,18,4],'circle-color':'#2b7fff' } });
+  map.addLayer({ id:'through-label', type:'symbol', source:'throughs', minzoom:9,
+    layout:{ 'text-field':['get','label'],'text-font':['Noto Sans Bold'],
+      'text-size':['interpolate',['linear'],['zoom'],9,9,14,11],
+      'text-offset':[0,1.5],'text-anchor':'top','text-allow-overlap':true },
+    paint:{ 'text-color':'#1f6feb','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.6 } });
+
+  map.addLayer({ id:'exclude-fill', type:'fill', source:'excludes',
+    paint:{ 'fill-color':'#e5484d','fill-opacity':0.28 } });
+  map.addLayer({ id:'exclude-line', type:'line', source:'excludes',
+    paint:{ 'line-color':'#d02a30','line-width':2,'line-opacity':0.9,'line-dasharray':[4,2] } });
+
+  toast('地图已就绪 · 点击地图或 POI 设置起终点', 2600);
+  setupPoiInteraction();
+  loadHeightRestrictions();
+  loadChargingStations();
+});
+
+/* ===== 充电站图层 ===== */
+let csLoaded = false;
+let csVisible = true;
+
+async function loadChargingStations() {
+  if (csLoaded) return;
+  try {
+    const r = await fetch('/charging-stations');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const gj = await r.json();
+    csLoaded = true;
+
+    map.addSource('chargingStations', { type:'geojson', data:gj });
+
+    // 充电站图标（z10+ 就显示，只有 327 个不拥挤）
+    map.addLayer({
+      id:'charging-station',
+      type:'symbol',
+      source:'chargingStations',
+      minzoom: 10,
+      layout:{
+        'icon-image':'cs-free',
+        'icon-size':['interpolate',['linear'],['zoom'],10,0.45,14,0.7,18,0.95],
+        'icon-allow-overlap':true,
+        'text-field':['get','name'],
+        'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],13,9.5,17,12],
+        'text-offset':[0,1.2],
+        'text-anchor':'top',
+        'text-max-width':8,
+        'text-optional':true,
+        'text-padding':2,
+        visibility:'visible',
+      },
+      paint:{
+        'text-color':'#166534',
+        'text-halo-color':'rgba(255,255,255,.95)',
+        'text-halo-width':1.5,
+      },
+    });
+
+    console.log('[charging] 充电站已加载:', gj.features.length, '个');
+
+    // 点击交互
+    map.on('mouseenter', 'charging-station', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'charging-station', () => { map.getCanvas().style.cursor = ''; });
+    map.on('click', 'charging-station', e => {
+      if (!e.features || !e.features.length) return;
+      e.originalEvent?.stopPropagation?.();
+      const p = e.features[0].properties;
+      showChargingMenu(e.lngLat.lng, e.lngLat.lat, p);
+    });
+
+    if (!csVisible) setChargingVisible(false);
+  } catch (e) {
+    console.warn('[charging] 加载失败:', e.message);
+  }
+}
+
+function setChargingVisible(on) {
+  csVisible = on;
+  if (map.getLayer('charging-station')) {
+    map.setLayoutProperty('charging-station', 'visibility', on ? 'visible' : 'none');
+  }
+  const btn = document.getElementById('csToggleBtn');
+  if (btn) btn.classList.toggle('active', on);
+  if (on && !csLoaded) loadChargingStations();
+}
+
+/** 充电站详情菜单 */
+function showChargingMenu(lon, lat, p) {
+  document.querySelectorAll('.poi-menu-popup').forEach(el => el.remove());
+
+  const priceTxt = p.price != null ? '¥' + p.price + '/度' : '电价未知';
+  const portsTxt = p.ports > 0
+    ? '快充 ' + (p.quick||0) + ' / 慢充 ' + (p.slow||0)
+    : '接口数未知';
+
+  const html = '<div class="poi-menu">'
+    + '<div class="poi-menu-head">'
+    + '<div class="poi-menu-name">⚡ ' + escapeHtml(p.name || '充电站') + '</div>'
+    + '<div class="poi-menu-cat">' + escapeHtml(p.city || '') + (p.address ? ' · ' + escapeHtml(p.address) : '') + '</div>'
+    + '<div class="cs-meta">'
+    + '<span class="cs-tag cs-price">' + escapeHtml(priceTxt) + '</span>'
+    + '<span class="cs-tag">' + escapeHtml(portsTxt) + '</span>'
+    + (p.hours ? '<span class="cs-tag">' + escapeHtml(p.hours) + '</span>' : '')
+    + '</div>'
+    + '</div>'
+    + '<div class="poi-menu-actions">'
+    + '<button class="poi-act poi-act-start" data-act="from">🟢 设为起点</button>'
+    + '<button class="poi-act poi-act-end" data-act="to">🔴 设为终点</button>'
+    + '<button class="poi-act" data-act="through">➕ 加为必经点</button>'
+    + '<button class="poi-act" data-act="exclude">🚫 排除此点</button>'
+    + '</div></div>';
+
+  const popup = new maplibregl.Popup({
+    closeButton:true, closeOnClick:true, offset:14, maxWidth:'280px',
+    className:'poi-menu-popup'
+  }).setLngLat([lon,lat]).setHTML(html).addTo(map);
+
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.poi-act').forEach(btn => {
+      btn.onclick = () => {
+        applyPoiAction(btn.dataset.act, lon, lat, p.name || '充电站');
+        popup.remove();
+      };
+    });
+  });
+}
+
+document.getElementById('csToggleBtn').onclick = () => {
+  setChargingVisible(!csVisible);
+  toast(csVisible ? '已显示充电站' : '已隐藏充电站', 2000);
+};
+
+/* ===== POI 交互 ===== */
+let poiClickHandled = false;
+
+function setupPoiInteraction() {
+  const POI_LAYERS = ['poi-icon','poi-other'];
+  POI_LAYERS.forEach(layerId => {
+    if (!map.getLayer(layerId)) return;
+    map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = ''; });
+    map.on('click', layerId, e => {
+      if (!e.features || !e.features.length) return;
+      e.originalEvent?.stopPropagation?.();
+      poiClickHandled = true;
+      setTimeout(() => { poiClickHandled = false; }, 50);
+      const props = e.features[0].properties || {};
+      showPoiMenu(e.lngLat.lng, e.lngLat.lat, poiDisplayName(props),
+        props.class || '', props.subclass || '');
+    });
+  });
+}
+
+function showCoordMenu(lon, lat) {
+  showPoiMenu(lon, lat, lat.toFixed(5) + ', ' + lon.toFixed(5), '', '', { isCoord:true });
+}
+
+function showPoiMenu(lon, lat, name, cls, sub, opts = {}) {
+  document.querySelectorAll('.poi-menu-popup').forEach(el => el.remove());
+  const isCoord = !!opts.isCoord;
+
+  let catText;
+  if (isCoord) catText = '地图坐标 · 点击下方按钮使用此位置';
+  else {
+    const key = cls + '/' + sub;
+    catText = CAT_ZH[key] || '';
+    if (!catText) for (const k of Object.keys(CAT_ZH)) {
+      if (k.endsWith('/') && cls === k.slice(0,-1)) { catText = CAT_ZH[k]; break; }
+    }
+    if (!catText && CAT_ZH[sub]) catText = CAT_ZH[sub];
+    if (!catText) catText = sub || cls || '地点';
+  }
+
+  const hasFrom = !!state.from, hasTo = !!state.to;
+  const recFrom = !hasFrom && hasTo, recTo = hasFrom && !hasTo;
+  const btnFromCls = 'poi-act poi-act-start' + (recFrom ? ' poi-act-rec' : '');
+  const btnToCls = 'poi-act poi-act-end' + (recTo ? ' poi-act-rec' : '');
+  const hint = recTo ? '<div class="poi-menu-hint">已设起点，推荐设为终点</div>'
+             : (recFrom ? '<div class="poi-menu-hint">已设终点，推荐设为起点</div>' : '');
+
+  const html = '<div class="poi-menu">'
+    + '<div class="poi-menu-head">'
+    + '<div class="poi-menu-name">' + (isCoord ? '📍 ' : '') + escapeHtml(name) + '</div>'
+    + '<div class="poi-menu-cat">' + escapeHtml(catText) + '</div>' + hint
+    + '</div>'
+    + '<div class="poi-menu-actions">'
+    + '<button class="' + btnFromCls + '" data-act="from">🟢 设为起点</button>'
+    + '<button class="' + btnToCls + '" data-act="to">🔴 设为终点</button>'
+    + '<button class="poi-act" data-act="through">➕ 加为必经点</button>'
+    + '<button class="poi-act" data-act="exclude">🚫 排除此点</button>'
+    + '</div></div>';
+
+  const popup = new maplibregl.Popup({
+    closeButton:true, closeOnClick:true, offset:14, maxWidth:'260px',
+    className:'poi-menu-popup'
+  }).setLngLat([lon,lat]).setHTML(html).addTo(map);
+
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.poi-act').forEach(btn => {
+      btn.onclick = () => { applyPoiAction(btn.dataset.act, lon, lat, name); popup.remove(); };
+    });
+  });
+}
+
+function applyPoiAction(act, lon, lat, name) {
+  const pt = { lng:lon, lat };
+  switch (act) {
+    case 'from': state.from = pt; fromInput.value = name; drawEndpoints(); toast('起点：'+name, 2400); break;
+    case 'to': state.to = pt; toInput.value = name; drawEndpoints(); toast('终点：'+name, 2400); break;
+    case 'through': state.throughPoints.push(pt); renderAdv(); toast('已加为必经点：'+name, 2400); break;
+    case 'exclude':
+      state.excludeZones.push({ ...pt, radius: parseInt(document.getElementById('exclRadius').value,10) || 500 });
+      renderAdv(); toast('已排除此点周边', 2600); break;
+  }
+  if (state.route && (act==='through' || act==='exclude')) calcRoute();
+  if ((act==='from' || act==='to') && state.from && state.to) calcRoute();
+}
+
+/* ===== 地图点击 ===== */
+map.on('click', e => {
+  if (state.navActive) return;
+  try {
+    const hits = map.queryRenderedFeatures(e.point, { layers:['poi-icon','poi-other'] });
+    if (hits && hits.length) return;
+  } catch (err) {}
+  const { lng, lat } = e.lngLat;
+  if (state.picking === 'through') { setPicking(null); advAddMode='through'; addAdvPoint({lng,lat}, null); return; }
+  if (state.picking === 'exclude') { setPicking(null); advAddMode='exclude'; addAdvPoint({lng,lat}, null); return; }
+  showCoordMenu(lng, lat);
+});
+
+map.on('contextmenu', e => {
+  if (state.navActive) return;
+  e.preventDefault?.();
+  try {
+    const hits = map.queryRenderedFeatures(e.point, { layers:['poi-icon','poi-other'] });
+    if (hits && hits.length) {
+      const props = hits[0].properties || {};
+      showPoiMenu(e.lngLat.lng, e.lngLat.lat, poiDisplayName(props), props.class||'', props.subclass||'');
+      return;
+    }
+  } catch (err) {}
+  if (state.picking === 'through') { setPicking(null); advAddMode='through'; addAdvPoint({lng:e.lngLat.lng,lat:e.lngLat.lat}, null); return; }
+  if (state.picking === 'exclude') { setPicking(null); advAddMode='exclude'; addAdvPoint({lng:e.lngLat.lng,lat:e.lngLat.lat}, null); return; }
+  showCoordMenu(e.lngLat.lng, e.lngLat.lat);
+});
+
+function drawEndpoints() {
+  const f = [];
+  if (state.from) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.from.lng,state.from.lat] }, properties:{ color:'#22a06b' } });
+  if (state.to) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.to.lng,state.to.lat] }, properties:{ color:'#e5484d' } });
+  map.getSource('endpoints')?.setData({ type:'FeatureCollection', features:f });
+}
+
+function parseCoord(str) {
+  if (!str) return null;
+  const p = str.split(',').map(x => parseFloat(x.trim()));
+  if (p.length !== 2 || p.some(isNaN)) return null;
+  let [a,b] = p;
+  if (a>=19 && a<=27 && b>=108 && b<=120) return { lat:a, lng:b };
+  if (b>=19 && b<=27 && a>=108 && a<=120) return { lat:b, lng:a };
+  return { lat:a, lng:b };
+}
+
+/* ===== 计算路线 ===== */
+async function calcRoute() {
+  const f = state.from || parseCoord(fromInput.value);
+  const t = state.to || parseCoord(toInput.value);
+  if (!f || !t) {
+    const fOk = !!(state.from || parseCoord(fromInput.value));
+    const tOk = !!(state.to || parseCoord(toInput.value));
+    if (!fOk) toast('起点无效：请输入「纬度,经度」如 22.58252, 113.90033，或在地图上点击', 5000);
+    else if (!tOk) toast('终点无效：请输入「纬度,经度」如 22.58617, 113.91997，或在地图上点击', 5000);
+    else toast('请先设置起点和终点', 4000);
+    return;
+  }
+  state.from = f; state.to = t;
+  calcBtn.disabled = true;
+  const hasExcl = state.excludeZones.length > 0 || state.excludeRoads.length > 0;
+  calcBtn.textContent = hasExcl ? '计算中（约5秒）…' : '计算中...';
+  if (hasExcl) toast('正在计算（排除范围较大，约需 5 秒）…', 5000);
+
+  const locations = [{ lat:f.lat, lon:f.lng, type:'break' }];
+  state.throughPoints.forEach(p => locations.push({ lat:p.lat, lon:p.lng, type:'through' }));
+  locations.push({ lat:t.lat, lon:t.lng, type:'break' });
+
+  const body = { locations, costing: state.mode, directions_options:{ units:'kilometers' } };
+  if (state.mode === 'auto') {
+    body.costing_options = { auto: { height: state.veh.height, width: state.veh.width } };
+  }
+  const exclPolys = [];
+  state.excludeZones.forEach(z => {
+    const R=6378137, pts=[], steps=48;
+    for (let k=0;k<=steps;k++) {
+      const a=(k/steps)*2*Math.PI;
+      const dLat=(z.radius*Math.cos(a))/R*180/Math.PI;
+      const dLng=(z.radius*Math.sin(a))/(R*Math.cos(z.lat*Math.PI/180))*180/Math.PI;
+      pts.push([z.lng+dLng, z.lat+dLat]);
+    }
+    exclPolys.push(pts);
+  });
+  state.excludeRoads.forEach(road => (road.polygons||[]).forEach(p => exclPolys.push(p)));
+  if (exclPolys.length) body.exclude_polygons = exclPolys;
+
+  try {
+    const resp = await fetch('/valhalla/route', {
+      method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await resp.json();
+    if (data.error || !data.trip) {
+      state.route = null; state.routeCoords = [];
+      map.getSource('route')?.setData({ type:'FeatureCollection', features:[] });
+      summaryEl.classList.remove('show');
+      stepsPanel.classList.remove('show');
+      const err = String(data.error || '');
+      let msg;
+      if (/No suitable edges near location/i.test(err)) msg = '起点/终点附近没有可通行道路\n（可能被排除区覆盖，或坐标落在无路区域）';
+      else if (/No path could be found/i.test(err)) msg = '找不到可行路线\n（排除范围过大、车辆尺寸超出限高，或起终点不连通）';
+      else if (/Exceeded maximum/i.test(err)) msg = '排除范围超出限制\n（请减少排除的道路或区域数量）';
+      else msg = '路线计算失败：' + (err || data.error_code || '未知错误');
+      toast(msg, 6000);
+      return;
+    }
+    state.route = data;
+    renderRoute(data);
+  } catch (e) {
+    toast('请求失败：' + e.message, 4000);
+  } finally {
+    calcBtn.disabled = false;
+    calcBtn.textContent = '规划路线';
+  }
+}
+calcBtn.onclick = async () => {
+  const pending = advSearchInput.value.trim();
+  if (pending && advAddMode === 'road') {
+    if (!state.excludeRoads.some(x => x.name === pending)) {
+      toast('自动添加排除道路「' + pending + '」…', 3000);
+      await addExcludeRoad(pending);
+    }
+  } else if (pending && advAddMode === 'exclude') {
+    toast('搜索框还有内容未添加，请从下拉列表中选择', 4000);
+  }
+  await calcRoute();
+};
+
+function decodeShape(str, prec = 6) {
+  let i=0,lat=0,lng=0; const out=[]; const f=Math.pow(10,prec);
+  while (i<str.length) {
+    let r=1,sh=0,b;
+    do { b=str.charCodeAt(i++)-63-1; r+=b<<sh; sh+=5; } while (b>=0x1f);
+    lat += (r&1)?~(r>>1):(r>>1);
+    r=1; sh=0;
+    do { b=str.charCodeAt(i++)-63-1; r+=b<<sh; sh+=5; } while (b>=0x1f);
+    lng += (r&1)?~(r>>1):(r>>1);
+    out.push([lng/f, lat/f]);
+  }
+  return out;
+}
+
+function renderRoute(data) {
+  const legs = data.trip.legs;
+  let coords = [];
+  legs.forEach(l => {
+    const c = decodeShape(l.shape);
+    if (coords.length && c.length) c.shift();
+    coords = coords.concat(c);
+  });
+  state.routeCoords = coords;
+
+  map.getSource('route').setData({ type:'Feature', geometry:{ type:'LineString', coordinates:coords }, properties:{} });
+  const b = coords.reduce((a,c) => {
+    a[0]=Math.min(a[0],c[0]); a[1]=Math.min(a[1],c[1]);
+    a[2]=Math.max(a[2],c[0]); a[3]=Math.max(a[3],c[1]);
+    return a;
+  }, [Infinity,Infinity,-Infinity,-Infinity]);
+  map.fitBounds([[b[0],b[1]],[b[2],b[3]]], { padding:{ top:90, bottom:130, left:380, right:60 }, duration:800 });
+
+  const km = legs.reduce((s,l) => s + l.summary.length, 0);
+  const totalSec = legs.reduce((s,l) => s + l.summary.time, 0);
+  const min = Math.round(totalSec/60);
+  const turnCount = legs.reduce((s,l) => s + l.maneuvers.length, 0);
+  document.getElementById('rsDist').textContent = km.toFixed(1) + ' 公里';
+  document.getElementById('rsTime').textContent = min>=60
+    ? Math.floor(min/60) + ' 小时 ' + (min%60) + ' 分钟' : min + ' 分钟';
+  const extras = [];
+  if (state.throughPoints.length) extras.push(state.throughPoints.length + ' 必经点');
+  if (state.excludeZones.length) extras.push(state.excludeZones.length + ' 排除区');
+  if (state.excludeRoads.length) extras.push(state.excludeRoads.length + ' 排除道路');
+  document.getElementById('rsSub').textContent =
+    turnCount + ' 个转向 · ' + (state.mode==='auto'?'驾车':state.mode==='bicycle'?'骑行':'步行')
+    + (extras.length ? ' · ' + extras.join(' / ') : '');
+  summaryEl.classList.add('show');
+
+  renderSteps(legs);
+  toast('路线已生成：' + km.toFixed(1) + ' 公里 · ' + min + ' 分钟', 2600);
+}
+
+function renderSteps(legs) {
+  stepsList.innerHTML = '';
+  const all = [];
+  legs.forEach(l => l.maneuvers.forEach(m => all.push(m)));
+  document.getElementById('stepsCount').textContent = all.length + ' 步' + (legs.length>1 ? ' · '+legs.length+' 段' : '');
+  all.forEach((m,i) => {
+    const div = document.createElement('div');
+    div.className = 'step-item';
+    div.innerHTML = '<div class="step-icon">' + maneuverIcon(m) + '</div>'
+      + '<div class="step-body"><div class="step-txt">' + maneuverToChinese(m) + '</div>'
+      + '<div class="step-meta">' + (m.length ? fmtDist(m.length) : '') + '</div></div>';
+    div.onclick = () => {
+      const idx = state.routeCoords.length;
+      if (!idx) return;
+      const total = all.reduce((s,x) => s + (x.length||0), 0);
+      let acc = 0;
+      for (let k=0;k<i;k++) acc += all[k].length||0;
+      const frac = total>0 ? acc/total : 0;
+      const ci = Math.floor(frac*(idx-1));
+      const c = state.routeCoords[Math.max(0,Math.min(ci,idx-1))];
+      if (c) map.flyTo({ center:c, zoom:15, duration:700 });
+    };
+    stepsList.appendChild(div);
+  });
+  stepsPanel.classList.add('show');
+}
+
+document.getElementById('clearBtn').onclick = () => {
+  state.from = state.to = state.route = null;
+  state.throughPoints = []; state.excludeZones = []; state.excludeRoads = [];
+  fromInput.value = toInput.value = '';
+  advSearchInput.value = '';
+  map.getSource('route').setData({ type:'FeatureCollection', features:[] });
+  drawEndpoints(); renderAdv(); setPicking(null);
+  summaryEl.classList.remove('show');
+  stepsPanel.classList.remove('show');
+  stopNav();
+};
+
+/* ===== 限高图层 ===== */
+let heightVisible = false;
+let heightDataLoaded = false;
+
+async function loadHeightRestrictions() {
+  if (heightDataLoaded) return;
+  try {
+    const r = await fetch('/height-restrictions');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const gj = await r.json();
+    heightDataLoaded = true;
+    map.addSource('heightRestrictions', { type:'geojson', data:gj });
+
+    map.addLayer({ id:'hr-restrictor', type:'symbol', source:'heightRestrictions',
+      filter:['==',['get','k'],'restrictor'], minzoom:12,
+      layout:{ 'icon-image':'hl-restrictor',
+        'icon-size':['interpolate',['linear'],['zoom'],12,0.5,16,0.85],
+        'icon-allow-overlap':true,
+        'text-field':['concat',['to-string',['get','h']],'m'],
+        'text-font':['Noto Sans Bold'],
+        'text-size':['interpolate',['linear'],['zoom'],12,9,16,11],
+        'text-offset':[0,1.15],'text-anchor':'top','text-allow-overlap':true,
+        visibility:'none' },
+      paint:{ 'text-color':'#c0392b','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.6 } });
+
+    map.addLayer({ id:'hr-gate', type:'symbol', source:'heightRestrictions',
+      filter:['==',['get','k'],'barrier'], minzoom:13,
+      layout:{ 'icon-image':'hl-gate',
+        'icon-size':['interpolate',['linear'],['zoom'],13,0.45,16,0.75],
+        'icon-allow-overlap':true,
+        'text-field':['concat',['to-string',['get','h']],'m'],
+        'text-font':['Noto Sans Regular'],'text-size':9.5,
+        'text-offset':[0,1.1],'text-anchor':'top','text-allow-overlap':true,
+        visibility:'none' },
+      paint:{ 'text-color':'#d35400','text-halo-color':'rgba(255,255,255,.9)','text-halo-width':1.4 } });
+
+    map.addLayer({ id:'hr-bridge', type:'symbol', source:'heightRestrictions',
+      filter:['==',['get','k'],'road'], minzoom:15,
+      layout:{ 'icon-image':'hl-bridge',
+        'icon-size':['interpolate',['linear'],['zoom'],15,0.32,18,0.5],
+        'icon-allow-overlap':false,'icon-padding':6,
+        'text-field':['concat',['to-string',['get','h']],'m'],
+        'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],15,8,18,10],
+        'text-offset':[0,0.95],'text-anchor':'top','text-optional':true,'text-padding':4,
+        visibility:'none' },
+      paint:{ 'text-color':'#3a6f9e','text-halo-color':'rgba(255,255,255,.92)','text-halo-width':1.1 } });
+
+    console.log('[height] 限高数据已加载:', gj.features.length, '个点');
+    if (heightVisible) setHeightVisible(true);
+  } catch (e) {
+    console.warn('[height] 加载失败:', e.message);
+  }
+}
+
+function setHeightVisible(on) {
+  heightVisible = on;
+  ['hr-restrictor','hr-gate','hr-bridge'].forEach(id => {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  });
+  const btn = document.getElementById('heightToggleBtn');
+  if (btn) btn.classList.toggle('active', on);
+  if (on && !heightDataLoaded) loadHeightRestrictions();
+}
+
+document.getElementById('heightToggleBtn').onclick = () => {
+  setHeightVisible(!heightVisible);
+  toast(heightVisible ? '已显示限高设施\n限高杆 z12+ / 桥隧限高 z15+' : '已隐藏限高设施', heightVisible ? 3500 : 2000);
+};
+
+/* ===== 定位 ===== */
+const locateBtn = document.getElementById('locateBtn');
+const locInfo = document.getElementById('locInfo');
+let locInfoTimer = null;
+let followMode = true;
+let lastPosTime = 0;
+
+function showLocInfo(text, ms = 3200) {
+  locInfo.textContent = text;
+  locInfo.classList.add('show');
+  clearTimeout(locInfoTimer);
+  locInfoTimer = setTimeout(() => locInfo.classList.remove('show'), ms);
+}
+
+function updatePositionOnMap(c) {
+  const { lng, lat, accuracy, heading } = c;
+  state.currentLoc = { lng, lat };
+  const props = {};
+  if (heading != null && !isNaN(heading)) props.heading = heading;
+  map.getSource('position')?.setData({
+    type:'Feature', geometry:{ type:'Point', coordinates:[lng,lat] }, properties:props
+  });
+  if (accuracy && accuracy > 0) {
+    const R=6378137, pts=[], steps=64;
+    for (let i=0;i<=steps;i++) {
+      const a=(i/steps)*2*Math.PI;
+      const dLat=(accuracy*Math.cos(a))/R*180/Math.PI;
+      const dLng=(accuracy*Math.sin(a))/(R*Math.cos(lat*Math.PI/180))*180/Math.PI;
+      pts.push([lng+dLng, lat+dLat]);
+    }
+    map.getSource('accuracy')?.setData({ type:'Feature', geometry:{ type:'Polygon', coordinates:[pts] }, properties:{} });
+  }
+  if (followMode && !state.navActive) {
+    map.easeTo({ center:[lng,lat], zoom: Math.max(map.getZoom(),15), duration:800 });
+  }
+  lastPosTime = Date.now();
+}
+
+function explainGeoError(e) {
+  const M = {
+    1: '定位权限被拒绝 · 请点击地址栏左侧的图标，允许「位置」权限后重试',
+    2: '无法获取位置 · 定位服务不可用（Chrome 定位依赖 Google 服务，国内可能被墙）',
+    3: '定位超时 · 请检查网络或稍后重试'
+  };
+  return M[e.code] || ('定位失败：' + (e.message || '未知错误'));
+}
+
+locateBtn.onclick = () => {
+  if (!navigator.geolocation) { toast('当前浏览器不支持定位功能', 3500); return; }
+  if (!window.isSecureContext) { toast('定位需要 HTTPS 或 localhost 访问', 4000); return; }
+  locateBtn.classList.add('active');
+  showLocInfo('正在定位…', 20000);
+  navigator.geolocation.getCurrentPosition(
+    p => {
+      followMode = true;
+      const { latitude, longitude, accuracy, heading } = p.coords;
+      updatePositionOnMap({ lat:latitude, lng:longitude, accuracy, heading: heading||null });
+      const accTxt = accuracy >= 1000 ? (accuracy/1000).toFixed(1)+' 公里' : Math.round(accuracy)+' 米';
+      showLocInfo('已定位 · 精度 ±' + accTxt, 4000);
+      toast('定位成功 · 精度 ±' + accTxt, 2600);
+      startPositionWatch();
+      document.getElementById('locateStartBtn').style.display = 'block';
+    },
+    e => {
+      locateBtn.classList.remove('active');
+      showLocInfo(explainGeoError(e), 6000);
+      toast(explainGeoError(e), 5000);
+    },
+    { enableHighAccuracy:true, timeout:15000, maximumAge:0 }
+  );
+};
+
+let locWatchId = null;
+function startPositionWatch() {
+  if (locWatchId != null || !navigator.geolocation) return;
+  locWatchId = navigator.geolocation.watchPosition(
+    p => {
+      const { latitude, longitude, accuracy, heading } = p.coords;
+      updatePositionOnMap({ lat:latitude, lng:longitude, accuracy, heading: heading||null });
+    },
+    e => console.warn('watchPosition:', e.message),
+    { enableHighAccuracy:true, timeout:20000, maximumAge:3000 }
+  );
+}
+
+map.on('dragstart', () => {
+  if (followMode && !state.navActive) { followMode = false; locateBtn.classList.remove('active'); }
+});
+
+document.getElementById('locateStartBtn').onclick = () => {
+  if (!state.currentLoc) { toast('请先点击 📍 按钮定位', 3000); return; }
+  const { lng, lat } = state.currentLoc;
+  state.from = { lng, lat };
+  fromInput.value = '我的位置 (' + lat.toFixed(5) + ', ' + lng.toFixed(5) + ')';
+  drawEndpoints();
+  toast('已设为起点，现在点击地图设置终点', 3000);
+  document.getElementById('locateStartBtn').style.display = 'none';
+};
+
+/* ===== 语音 ===== */
+let zhVoice = null;
+function pickVoice() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices();
+  zhVoice = vs.find(v => /zh[-_]CN/i.test(v.lang)) || vs.find(v => /zh/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+function speak(text) {
+  if (!('speechSynthesis' in window) || state.navMuted || !text) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    if (zhVoice) u.voice = zhVoice;
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  } catch (e) { console.warn(e); }
+}
+
+/* ===== 导航 ===== */
+const navBar = document.getElementById('navBar');
+const nbIcon = document.getElementById('nbIcon');
+const nbDist = document.getElementById('nbDist');
+const nbInstr = document.getElementById('nbInstr');
+const nbProgress = document.getElementById('nbProgress');
+const nbMute = document.getElementById('nbMute');
+
+document.getElementById('startNavBtn').onclick = () => startNav();
+document.getElementById('nbStop').onclick = () => { stopNav(); toast('导航已结束'); };
+nbMute.onclick = () => {
+  state.navMuted = !state.navMuted;
+  nbMute.textContent = state.navMuted ? '🔇' : '🔊';
+  if (state.navMuted && 'speechSynthesis' in window) speechSynthesis.cancel();
+  toast(state.navMuted ? '已静音' : '已开启播报');
+};
+
+function startNav() {
+  if (!state.route) { toast('请先规划路线'); return; }
+  state.navActive = true;
+  state.navStepIdx = 0;
+  state.lastSpokenIdx = -1;
+  navBar.classList.add('show');
+  stepsPanel.classList.remove('show');
+  speak('导航开始，请沿蓝色路线行驶');
+  startGps();
+  updateNavUI();
+}
+
+function stopNav() {
+  state.navActive = false;
+  navBar.classList.remove('show');
+  if (state.watchId != null) { navigator.geolocation.clearWatch(state.watchId); state.watchId = null; }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
+
+function startGps() {
+  if (!navigator.geolocation) { toast('浏览器不支持定位，使用模拟模式'); return; }
+  state.watchId = navigator.geolocation.watchPosition(
+    p => {
+      const { longitude, latitude } = p.coords;
+      state.currentLoc = { lng:longitude, lat:latitude };
+      map.getSource('position')?.setData({ type:'Feature', geometry:{ type:'Point', coordinates:[longitude,latitude] }, properties:{} });
+      map.easeTo({ center:[longitude,latitude], zoom: Math.max(map.getZoom(),15), duration:600 });
+      updateNavUI();
+    },
+    e => console.warn('GPS:', e.message),
+    { enableHighAccuracy:true, timeout:15000, maximumAge:2000 }
+  );
+}
+
+function computeNavState() {
+  const leg = state.route.trip.legs[0];
+  const mans = leg.maneuvers;
+  const rc = state.routeCoords;
+  let ci = 0;
+  if (state.currentLoc && rc.length) {
+    let best = Infinity;
+    const step = Math.max(1, Math.floor(rc.length/500));
+    for (let i=0;i<rc.length;i+=step) {
+      const d = (rc[i][0]-state.currentLoc.lng)**2 + (rc[i][1]-state.currentLoc.lat)**2;
+      if (d < best) { best=d; ci=i; }
+    }
+  }
+  const total = mans.reduce((s,m) => s + (m.length||0), 0);
+  const frac = rc.length>1 ? ci/(rc.length-1) : 0;
+  const traveled = frac*total;
+  let acc=0, idx=0;
+  for (let i=0;i<mans.length;i++) {
+    if (acc + (mans[i].length||0) > traveled || i===mans.length-1) { idx=i; break; }
+    acc += mans[i].length||0;
+  }
+  const cur = mans[idx];
+  const remain = Math.max(0, (acc + (cur.length||0)) - traveled);
+  return { idx, cur, remain, traveled, total, frac };
+}
+
+let navTick = null;
+function updateNavUI() {
+  if (!state.navActive || !state.route) return;
+  const st = computeNavState();
+  nbIcon.textContent = maneuverIcon(st.cur);
+  nbDist.textContent = fmtDist(st.remain);
+  nbInstr.textContent = maneuverToChinese(st.cur);
+  nbProgress.style.width = (st.frac*100).toFixed(1) + '%';
+
+  if (st.idx !== state.lastSpokenIdx) {
+    const txt = maneuverToChinese(st.cur);
+    speak(st.remain > 60 ? distToSpeak(st.remain) + txt : txt);
+    state.lastSpokenIdx = st.idx;
+    state.lastSpokenDist = st.remain;
+  } else if (st.remain < 300 && state.lastSpokenDist > 300) {
+    speak(distToSpeak(st.remain) + maneuverToChinese(st.cur));
+    state.lastSpokenDist = st.remain;
+  } else {
+    state.lastSpokenDist = st.remain;
+  }
+}
+
+function startSimulation() {
+  if (state.simTimer) clearInterval(state.simTimer);
+  let pos = 0;
+  state.simTimer = setInterval(() => {
+    if (!state.navActive) { clearInterval(state.simTimer); return; }
+    const rc = state.routeCoords;
+    pos += Math.max(1, Math.floor(rc.length/300));
+    if (pos >= rc.length-1) { pos = rc.length-1; clearInterval(state.simTimer); }
+    state.currentLoc = { lng:rc[pos][0], lat:rc[pos][1] };
+    map.getSource('position')?.setData({ type:'Feature', geometry:{ type:'Point', coordinates:[rc[pos][0],rc[pos][1]] }, properties:{} });
+    map.easeTo({ center:rc[pos], duration:500 });
+    updateNavUI();
+  }, 1500);
+}
+
+setTimeout(() => {
+  if (state.navActive && !state.currentLoc) { toast('未获取到 GPS，使用模拟导航', 3000); startSimulation(); }
+}, 10000);
+
+/* ===== 初始化 ===== */
+renderAdv();
+setTimeout(() => {
+  if (!state.from) toast('提示：点击地图或 POI 图标设置起终点', 4000);
+}, 1600);
+
+map.on('error', e => {
+  if (e?.error && /404/.test(String(e.error.message))) return;
+});
+</script>
+</body>
+</html>
