@@ -284,6 +284,10 @@
     white-space:nowrap;
   }
   .cs-tag.cs-price { background:#ecfdf5; color:#166534; border-color:#a7f3d0; font-weight:600; }
+  .cs-tag.cs-free.has-free { background:#dcfce7; color:#15803d; border-color:#86efac; font-weight:600; }
+  .cs-tag.cs-free.no-free { background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0; }
+  .cs-tag.cs-src { background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe; }
+  .cs-tag.cs-src.multi { background:#fef3c7; color:#b45309; border-color:#fde68a; font-weight:600; }
 
   /* ================= 移动端适配 ================= */
   @media (max-width: 768px) {
@@ -1316,20 +1320,35 @@ function setChargingVisible(on) {
 function showChargingMenu(lon, lat, p) {
   document.querySelectorAll('.poi-menu-popup').forEach(el => el.remove());
 
-  const priceTxt = p.price != null ? '¥' + p.price + '/度' : '电价未知';
-  const portsTxt = p.ports > 0
-    ? '快充 ' + (p.quick||0) + ' / 慢充 ' + (p.slow||0)
-    : '接口数未知';
+  // 端口信息：优先显示"空闲/总数"
+  const tags = [];
+  const ports = Number(p.ports) || 0;
+  const free = Number(p.free) || 0;
+  if (ports > 0) {
+    tags.push(`<span class="cs-tag cs-free ${free > 0 ? 'has-free' : 'no-free'}">${free}/${ports} 空闲</span>`);
+  } else {
+    tags.push('<span class="cs-tag">端口数未知</span>');
+  }
+  if (p.price != null) {
+    tags.push(`<span class="cs-tag cs-price">¥${p.price}/度</span>`);
+  }
+  if (p.hours) {
+    tags.push(`<span class="cs-tag">${escapeHtml(p.hours)}</span>`);
+  }
+  // 数据来源
+  const srcNames = { nblinks: 'NB', leyaoyao: '乐摇摇', hmac: 'HMC', lvcchong: '驴充充' };
+  const srcList = String(p.sources || '').split(',').filter(Boolean)
+    .map(s => srcNames[s.trim()] || s.trim());
+  if (srcList.length) {
+    const multi = Number(p.nSources) > 1;
+    tags.push(`<span class="cs-tag cs-src ${multi ? 'multi' : ''}">${escapeHtml(srcList.join('+'))}${multi ? ' ✓' : ''}</span>`);
+  }
 
   const html = '<div class="poi-menu">'
     + '<div class="poi-menu-head">'
     + '<div class="poi-menu-name">⚡ ' + escapeHtml(p.name || '充电站') + '</div>'
     + '<div class="poi-menu-cat">' + escapeHtml(p.city || '') + (p.address ? ' · ' + escapeHtml(p.address) : '') + '</div>'
-    + '<div class="cs-meta">'
-    + '<span class="cs-tag cs-price">' + escapeHtml(priceTxt) + '</span>'
-    + '<span class="cs-tag">' + escapeHtml(portsTxt) + '</span>'
-    + (p.hours ? '<span class="cs-tag">' + escapeHtml(p.hours) + '</span>' : '')
-    + '</div>'
+    + '<div class="cs-meta">' + tags.join('') + '</div>'
     + '</div>'
     + '<div class="poi-menu-actions">'
     + '<button class="poi-act poi-act-start" data-act="from">🟢 设为起点</button>'

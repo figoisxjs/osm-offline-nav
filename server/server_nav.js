@@ -12,6 +12,7 @@ const WEB_DIR = path.join(__dirname, 'web');
 const PLACES_DB = process.env.PLACES_DB || path.join(__dirname, 'data', 'places.db');
 const ROADS_DB = process.env.ROADS_DB || path.join(__dirname, 'data', 'roads.db');
 const STATIONS_DB = process.env.STATIONS_DB || 'Z:\\f60\\data\\stations.db';
+const STATIONS_ALL_DB = process.env.STATIONS_ALL_DB || 'Z:\\f60\\data\\stations_all.db';
 
 console.log('[init] MBTiles:', MBTILES);
 console.log('[init] Valhalla:', VALHALLA);
@@ -67,31 +68,102 @@ try {
   console.error('[warn] 限高数据加载失败:', e.message);
 }
 
-// ===== 充电站数据（F60 项目 Z:\f60\data\stations.db）=====
-let stationsDb = null;
+// ===== 充电站数据（F60 项目）=====
+// 数据源 1：stations_all.db (stations_merged 表) — 多厂商合并去重，6597+ 站
+// 数据源 2：stations.db (stations 表)         — 驴充充，327 站（惠州/中山）
 let stationsGeoJSON = null;
 try {
+  const all = [];
+  const seen = new Set();   // 0.001 度网格去重
+
+  function gridKey(lat, lng) {
+    return `${Math.round(lat * 1000)}:${Math.round(lng * 1000)}`;
+  }
+
+  // --- 新库：多厂商合并 ---
+  if (fs.existsSync(STATIONS_ALL_DB)) {
+    try {
+      const dbAll = new DatabaseSync(STATIONS_ALL_DB, { readOnly: true });
+      const rows = dbAll.prepare(`
+        SELECT cluster_id, name, address, city, lat, lng,
+               ports_total, ports_free, sources, n_sources
+        FROM stations_merged
+        WHERE lat IS NOT NULL AND lng IS NOT NULL
+      `).all();
+      for (const r of rows) {
+        const k = gridKey(r.lat, r.lng);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        all.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
+          properties: {
+            id: 'm' + r.cluster_id,
+            name: r.name || '',
+            address: r.address || '',
+            city: r.city || '',
+            ports: r.ports_total || 0,
+            free: r.ports_free || 0,
+            sources: r.sources || '',
+            nSources: r.n_sources || 1,
+            src: 'merged',
+          },
+        });
+      }
+      console.log('[init] 充电站（多厂商合并）:', rows.length, '条 →', all.length, '个唯一位置');
+      dbAll.close();
+    } catch (e) {
+      console.warn('[warn] stations_all.db 读取失败:', e.message);
+    }
+  }
+
+  // --- 旧库：驴充充 ---
   if (fs.existsSync(STATIONS_DB)) {
-    stationsDb = new DatabaseSync(STATIONS_DB, { readOnly: true });
-    const rows = stationsDb.prepare(`
-      SELECT id, name, address, lat, lng, price, quick_all, slow_all, hours, city
-      FROM stations WHERE lat > 0 AND lng > 0
-    `).all();
-    const features = rows.map(r => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
-      properties: {
-        id: r.id, name: r.name || '', address: r.address || '',
-        price: (r.price >= 0.3 && r.price < 50) ? r.price : null,
-        quick: r.quick_all || 0, slow: r.slow_all || 0,
-        ports: (r.quick_all || 0) + (r.slow_all || 0),
-        hours: r.hours || '', city: r.city || '',
-      },
-    }));
-    stationsGeoJSON = JSON.stringify({ type: 'FeatureCollection', features });
-    console.log('[init] 充电站已加载:', features.length, '个');
+    try {
+      const dbOld = new DatabaseSync(STATIONS_DB, { readOnly: true });
+      const rows = dbOld.prepare(`
+        SELECT id, name, address, lat, lng, price, quick_all, quick_free,
+               slow_all, slow_free, hours, city
+        FROM stations WHERE lat > 0 AND lng > 0
+      `).all();
+      let added = 0;
+      for (const r of rows) {
+        const k = gridKey(r.lat, r.lng);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        added++;
+        all.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
+          properties: {
+            id: 'o' + r.id,
+            name: r.name || '',
+            address: r.address || '',
+            city: r.city || '',
+            ports: (r.quick_all || 0) + (r.slow_all || 0),
+            free: (r.quick_free || 0) + (r.slow_free || 0),
+            price: (r.price >= 0.3 && r.price < 50) ? r.price : null,
+            quick: r.quick_all || 0,
+            slow: r.slow_all || 0,
+            hours: r.hours || '',
+            sources: 'lvcchong',
+            nSources: 1,
+            src: 'lvcchong',
+          },
+        });
+      }
+      console.log('[init] 充电站（驴充充补充）:', added, '个');
+      dbOld.close();
+    } catch (e) {
+      console.warn('[warn] stations.db 读取失败:', e.message);
+    }
+  }
+
+  if (all.length) {
+    stationsGeoJSON = JSON.stringify({ type: 'FeatureCollection', features: all });
+    console.log('[init] 充电站合计:', all.length, '个');
   } else {
-    console.warn('[warn] 充电站数据库不存在:', STATIONS_DB);
+    console.warn('[warn] 没有加载到充电站数据');
   }
 } catch (e) {
   console.error('[warn] 充电站加载失败:', e.message);
