@@ -72,6 +72,7 @@ try {
 // 数据源 1：stations_all.db (stations_merged 表) — 多厂商合并去重，6597+ 站
 // 数据源 2：stations.db (stations 表)         — 驴充充，327 站（惠州/中山）
 let stationsGeoJSON = null;
+let stationsAll = [];
 try {
   const all = [];
   const seen = new Set();   // 0.001 度网格去重
@@ -160,6 +161,7 @@ try {
   }
 
   if (all.length) {
+    stationsAll = all;
     stationsGeoJSON = JSON.stringify({ type: 'FeatureCollection', features: all });
     console.log('[init] 充电站合计:', all.length, '个');
   } else {
@@ -542,18 +544,52 @@ const server = http.createServer((req, res) => {
     return res.end(heightData);
   }
 
-  // ===== 充电站数据 =====
+  // ===== 充电站数据（支持 bbox 按视野过滤）=====
   if (p === '/charging-stations') {
     if (!stationsGeoJSON) {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ error: '充电站数据未加载' }));
     }
+
+    const u = new URL(req.url, 'http://localhost');
+    const bboxStr = u.searchParams.get('bbox');
+    const limitStr = u.searchParams.get('limit');
+
+    let features = stationsAll;
+    let filtered = false;
+
+    if (bboxStr) {
+      const nums = bboxStr.split(',').map(Number);
+      if (nums.length === 4 && nums.every(n => Number.isFinite(n))) {
+        const [minLng, minLat, maxLng, maxLat] = nums;
+        features = stationsAll.filter(f => {
+          const c = f.geometry.coordinates;
+          return c[0] >= minLng && c[0] <= maxLng && c[1] >= minLat && c[1] <= maxLat;
+        });
+        filtered = true;
+      }
+    }
+
+    // 兜底上限：视野过大时最多返回 6000 个（按 id 稳定排序，避免跳舞）
+    const limit = Math.min(parseInt(limitStr, 10) || 6000, 20000);
+    let truncated = false;
+    if (features.length > limit) {
+      features = features.slice(0, limit);
+      truncated = true;
+    }
+
+    const body = filtered || truncated
+      ? JSON.stringify({ type: 'FeatureCollection', features, total: stationsAll.length, truncated })
+      : stationsGeoJSON;
+
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=600',
-      'Content-Length': Buffer.byteLength(stationsGeoJSON),
+      'Cache-Control': 'public, max-age=60',
+      'X-Total': String(stationsAll.length),
+      'X-Returned': String(features.length),
+      'Content-Length': Buffer.byteLength(body),
     });
-    return res.end(stationsGeoJSON);
+    return res.end(body);
   }
 
   // 健康检查

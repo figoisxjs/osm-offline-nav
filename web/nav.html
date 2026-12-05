@@ -1242,68 +1242,118 @@ map.on('load', () => {
     paint:{ 'line-color':'#d02a30','line-width':2,'line-opacity':0.9,'line-dasharray':[4,2] } });
 
   toast('地图已就绪 · 点击地图或 POI 设置起终点', 2600);
+  mapReady = true;
   setupPoiInteraction();
   loadHeightRestrictions();
   loadChargingStations();
 });
 
-/* ===== 充电站图层 ===== */
-let csLoaded = false;
+/* ===== 充电站图层（按视野加载）===== */
+let csInit = false;
 let csVisible = true;
+let csTimer = null;
+let csAbort = null;
+let csLastBbox = '';
+let csTotal = 0;
+let mapReady = false;
 
-async function loadChargingStations() {
-  if (csLoaded) return;
+function initChargingLayer() {
+  if (csInit) return;
+  csInit = true;
+
+  map.addSource('chargingStations', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] }
+  });
+
+  map.addLayer({
+    id:'charging-station',
+    type:'symbol',
+    source:'chargingStations',
+    minzoom: 10,
+    layout:{
+      'icon-image':'cs-free',
+      'icon-size':['interpolate',['linear'],['zoom'],10,0.42,14,0.62,18,0.85],
+      'icon-allow-overlap':true,
+      'text-field':['step',['zoom'], '', 16, ['get','name']],
+      'text-font':['Noto Sans Regular'],
+      'text-size':['interpolate',['linear'],['zoom'],16,10,19,12.5],
+      'text-offset':[0,1.2],
+      'text-anchor':'top',
+      'text-max-width':9,
+      'text-optional':true,
+      'text-padding':3,
+      visibility:'visible',
+    },
+    paint:{
+      'text-color':'#166534',
+      'text-halo-color':'rgba(255,255,255,.95)',
+      'text-halo-width':1.5,
+    },
+  });
+
+  map.on('mouseenter', 'charging-station', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'charging-station', () => { map.getCanvas().style.cursor = ''; });
+  map.on('click', 'charging-station', e => {
+    if (!e.features || !e.features.length) return;
+    e.originalEvent?.stopPropagation?.();
+    showChargingMenu(e.lngLat.lng, e.lngLat.lat, e.features[0].properties);
+  });
+
+  if (!csVisible) setChargingVisible(false);
+}
+
+/** 当前视野 bbox（外扩 25% 避免小幅拖动就重新请求） */
+function stationBbox() {
+  const b = map.getBounds();
+  const dLng = (b.getEast() - b.getWest()) * 0.25;
+  const dLat = (b.getNorth() - b.getSouth()) * 0.25;
+  return [b.getWest()-dLng, b.getSouth()-dLat, b.getEast()+dLng, b.getNorth()+dLat]
+    .map(v => v.toFixed(5)).join(',');
+}
+
+async function loadChargingStationsInView() {
+  if (!mapReady) return;              // 地图还没 load 完成
+  if (!csInit) initChargingLayer();
+  if (!csVisible) return;
+
+  // minzoom 10 才显示，z<9 不用加载
+  if (map.getZoom() < 9) {
+    const src = map.getSource('chargingStations');
+    if (src && src._data?.features?.length) {
+      src.setData({ type:'FeatureCollection', features: [] });
+    }
+    csLastBbox = '';
+    return;
+  }
+
+  const bb = stationBbox();
+  if (bb === csLastBbox) return;
+  csLastBbox = bb;
+
+  if (csAbort) csAbort.abort();
+  csAbort = new AbortController();
+
   try {
-    const r = await fetch('/charging-stations');
+    const r = await fetch('/charging-stations?bbox=' + bb, { signal: csAbort.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const gj = await r.json();
-    csLoaded = true;
-
-    map.addSource('chargingStations', { type:'geojson', data:gj });
-
-    // 充电站图标（z10+ 显示图标，z14+ 才显示名称避免密集区重叠）
-    map.addLayer({
-      id:'charging-station',
-      type:'symbol',
-      source:'chargingStations',
-      minzoom: 10,
-      layout:{
-        'icon-image':'cs-free',
-        'icon-size':['interpolate',['linear'],['zoom'],10,0.42,14,0.62,18,0.85],
-        'icon-allow-overlap':true,
-        'text-field':['step',['zoom'], '', 16, ['get','name']],
-        'text-font':['Noto Sans Regular'],
-        'text-size':['interpolate',['linear'],['zoom'],16,10,19,12.5],
-        'text-offset':[0,1.2],
-        'text-anchor':'top',
-        'text-max-width':9,
-        'text-optional':true,
-        'text-padding':3,
-        visibility:'visible',
-      },
-      paint:{
-        'text-color':'#166534',
-        'text-halo-color':'rgba(255,255,255,.95)',
-        'text-halo-width':1.5,
-      },
-    });
-
-    console.log('[charging] 充电站已加载:', gj.features.length, '个');
-
-    // 点击交互
-    map.on('mouseenter', 'charging-station', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'charging-station', () => { map.getCanvas().style.cursor = ''; });
-    map.on('click', 'charging-station', e => {
-      if (!e.features || !e.features.length) return;
-      e.originalEvent?.stopPropagation?.();
-      const p = e.features[0].properties;
-      showChargingMenu(e.lngLat.lng, e.lngLat.lat, p);
-    });
-
-    if (!csVisible) setChargingVisible(false);
+    csTotal = gj.total || gj.features.length;
+    map.getSource('chargingStations')?.setData(gj);
   } catch (e) {
-    console.warn('[charging] 加载失败:', e.message);
+    if (e.name !== 'AbortError') console.warn('[charging] 加载失败:', e.message);
   }
+}
+
+function scheduleChargingLoad() {
+  clearTimeout(csTimer);
+  csTimer = setTimeout(loadChargingStationsInView, 280);
+}
+
+// 兼容：首次初始化 + 加载
+function loadChargingStations() {
+  initChargingLayer();
+  loadChargingStationsInView();
 }
 
 function setChargingVisible(on) {
@@ -1313,8 +1363,20 @@ function setChargingVisible(on) {
   }
   const btn = document.getElementById('csToggleBtn');
   if (btn) btn.classList.toggle('active', on);
-  if (on && !csLoaded) loadChargingStations();
+  if (on) {
+    csLastBbox = '';           // 强制刷新
+    loadChargingStationsInView();
+  }
 }
+
+document.getElementById('csToggleBtn').onclick = () => {
+  setChargingVisible(!csVisible);
+  const txt = csVisible ? `已显示充电站（视野内 ${map.getSource('chargingStations')?._data?.features?.length || 0} 个）` : '已隐藏充电站';
+  toast(txt, 2200);
+};
+
+// 地图移动结束 → 重新按视野加载
+map.on('moveend', scheduleChargingLoad);
 
 /** 充电站详情菜单 */
 function showChargingMenu(lon, lat, p) {
@@ -1371,11 +1433,6 @@ function showChargingMenu(lon, lat, p) {
     });
   });
 }
-
-document.getElementById('csToggleBtn').onclick = () => {
-  setChargingVisible(!csVisible);
-  toast(csVisible ? '已显示充电站' : '已隐藏充电站', 2000);
-};
 
 /* ===== POI 交互 ===== */
 let poiClickHandled = false;
