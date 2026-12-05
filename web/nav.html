@@ -1337,6 +1337,9 @@ async function loadChargingStationsInView() {
   try {
     const r = await fetch('/charging-stations?bbox=' + bb, { signal: csAbort.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    // 从响应头同步数据版本，保证轮询基准准确
+    const ver = parseInt(r.headers.get('X-Stations-Version') || '0', 10);
+    if (ver) lastCsVersion = ver;
     const gj = await r.json();
     csTotal = gj.total || gj.features.length;
     map.getSource('chargingStations')?.setData(gj);
@@ -1377,6 +1380,26 @@ document.getElementById('csToggleBtn').onclick = () => {
 
 // 地图移动结束 → 重新按视野加载
 map.on('moveend', scheduleChargingLoad);
+
+// 定期检查后端数据版本（每 20 秒），更新后自动刷新当前视野
+let lastCsVersion = 0;
+setInterval(async () => {
+  try {
+    const r = await fetch('/health', { cache: 'no-store' });
+    const j = await r.json();
+    const v = j.stations?.version || 0;
+    const cnt = j.stations?.count || 0;
+    if (!v) return;
+    if (lastCsVersion === 0) { lastCsVersion = v; return; }   // 首次只记录
+    if (v !== lastCsVersion) {
+      lastCsVersion = v;
+      console.log('[charging] 数据已更新 → v' + v + ' (' + cnt + ' 站)');
+      csLastBbox = '';
+      loadChargingStationsInView();
+      toast('充电站数据已更新：' + cnt + ' 站', 3000);
+    }
+  } catch {}
+}, 20000);
 
 /** 充电站详情菜单 */
 function showChargingMenu(lon, lat, p) {

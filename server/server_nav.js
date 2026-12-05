@@ -68,18 +68,23 @@ try {
   console.error('[warn] 限高数据加载失败:', e.message);
 }
 
-// ===== 充电站数据（F60 项目）=====
-// 数据源 1：stations_all.db (stations_merged 表) — 多厂商合并去重，6597+ 站
-// 数据源 2：stations.db (stations 表)         — 驴充充，327 站（惠州/中山）
+// ===== 充电站数据（F60 项目，支持热重载）=====
+// 数据源 1：stations_all.db (stations_merged 表) — 多厂商合并去重
+// 数据源 2：stations.db (stations 表)         — 驴充充（惠州/中山）
+// 数据更新后无需重启：每 8 秒检查文件 mtime，变化则自动重载
 let stationsGeoJSON = null;
 let stationsAll = [];
-try {
-  const all = [];
-  const seen = new Set();   // 0.001 度网格去重
+let stationsVersion = 0;
+let stationsMtime = 0;
+let stationsReloading = false;
 
-  function gridKey(lat, lng) {
-    return `${Math.round(lat * 1000)}:${Math.round(lng * 1000)}`;
-  }
+function gridKey(lat, lng) {
+  return `${Math.round(lat * 1000)}:${Math.round(lng * 1000)}`;
+}
+
+function loadStations(verbose = true) {
+  const all = [];
+  const seen = new Set();
 
   // --- 新库：多厂商合并 ---
   if (fs.existsSync(STATIONS_ALL_DB)) {
@@ -111,7 +116,7 @@ try {
           },
         });
       }
-      console.log('[init] 充电站（多厂商合并）:', rows.length, '条 →', all.length, '个唯一位置');
+      if (verbose) console.log('[stations] 多厂商合并:', rows.length, '条 →', all.length, '个唯一位置');
       dbAll.close();
     } catch (e) {
       console.warn('[warn] stations_all.db 读取失败:', e.message);
@@ -153,7 +158,7 @@ try {
           },
         });
       }
-      console.log('[init] 充电站（驴充充补充）:', added, '个');
+      if (verbose) console.log('[stations] 驴充充补充:', added, '个');
       dbOld.close();
     } catch (e) {
       console.warn('[warn] stations.db 读取失败:', e.message);
@@ -163,13 +168,51 @@ try {
   if (all.length) {
     stationsAll = all;
     stationsGeoJSON = JSON.stringify({ type: 'FeatureCollection', features: all });
-    console.log('[init] 充电站合计:', all.length, '个');
-  } else {
-    console.warn('[warn] 没有加载到充电站数据');
+    stationsVersion++;
+    if (verbose) console.log('[stations] 合计', all.length, '个 (v' + stationsVersion + ')');
+    return true;
   }
-} catch (e) {
-  console.error('[warn] 充电站加载失败:', e.message);
+  console.warn('[warn] 没有加载到充电站数据');
+  return false;
 }
+
+/** 数据文件指纹（mtime 之和） */
+function stationsFileMtime() {
+  let m = 0;
+  for (const f of [STATIONS_ALL_DB, STATIONS_DB]) {
+    try { if (fs.existsSync(f)) m += fs.statSync(f).mtimeMs; } catch {}
+  }
+  return m;
+}
+
+// 初次加载
+loadStations();
+stationsMtime = stationsFileMtime();
+
+// 热重载：每 8 秒检查文件变化
+const reloadTimer = setInterval(() => {
+  if (stationsReloading) return;
+  const m = stationsFileMtime();
+  if (m !== stationsMtime && m > 0) {
+    stationsMtime = m;
+    stationsReloading = true;
+    console.log('[stations] 检测到数据更新，重新加载…');
+    // 用 setImmediate 让重载不阻塞当前请求
+    setImmediate(() => {
+      try {
+        loadStations();
+      } catch (e) {
+        console.error('[stations] 重载失败:', e.message);
+      } finally {
+        stationsReloading = false;
+      }
+    });
+  }
+}, 8000);
+reloadTimer.unref?.();
+
+// ===== 旧代码块（已合并到 loadStations，保留注释说明） =====
+/* 已移除：原先的同步加载代码，改为函数 + 热重载 */
 
 // 载入走廊生成器
 let corridorLib = null;
@@ -587,6 +630,7 @@ const server = http.createServer((req, res) => {
       'Cache-Control': 'public, max-age=60',
       'X-Total': String(stationsAll.length),
       'X-Returned': String(features.length),
+      'X-Stations-Version': String(stationsVersion),
       'Content-Length': Buffer.byteLength(body),
     });
     return res.end(body);
@@ -594,20 +638,42 @@ const server = http.createServer((req, res) => {
 
   // 健康检查
   if (p === '/health') {
+    const payload = {
+      tiles: 'ok',
+      stations: {
+        count: stationsAll.length,
+        version: stationsVersion,
+        reloading: stationsReloading,
+      },
+    };
     const lib = require('node:http');
     const r = lib.request(`${VALHALLA}/status`, { method: 'GET', timeout: 3000 }, (pr) => {
       let d = ''; pr.on('data', c => d += c);
       pr.on('end', () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ tiles: 'ok', valhalla: pr.statusCode === 200 ? 'ok' : 'down', detail: d.slice(0, 200) }));
+        res.end(JSON.stringify({ ...payload, valhalla: pr.statusCode === 200 ? 'ok' : 'down', detail: d.slice(0, 200) }));
       });
     });
     r.on('error', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ tiles: 'ok', valhalla: 'down' }));
+      res.end(JSON.stringify({ ...payload, valhalla: 'down' }));
     });
     r.on('timeout', () => { r.destroy(); });
     return r.end();
+  }
+
+  // 手动触发充电站重载（调试用）
+  if (p === '/reload-stations') {
+    try {
+      loadStations();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({
+        ok: true, count: stationsAll.length, version: stationsVersion,
+      }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
   }
 
   // 静态
