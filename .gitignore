@@ -1,11 +1,17 @@
-# ===== 数据文件（体积大，需自行生成）=====
+# ===== 数据文件 =====
+# 大型二进制数据（地图瓦片、数据库）需自行生成，不随仓库分发
 *.osm.pbf
 *.mbtiles
 *.db
 *.db-wal
 *.db-shm
-data/
 web/fonts/
+
+# 充电站原始库（体积大，用导出的 CSV 代替）
+data/*.db
+
+# 保留：充电站 CSV（小得多，可直接查看/导入）
+!data/stations.csv
 
 # ===== 生成物 / 临时文件 =====
 *.log
@@ -14,7 +20,6 @@ web/fonts/
 __pycache__/
 node_modules/
 work/
-*.osm.pbf.restored
 
 # ===== 系统文件 =====
 .DS_Store

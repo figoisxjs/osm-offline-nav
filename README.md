@@ -188,6 +188,85 @@ OSM 有 `brunnel`（bridge/tunnel）和 `layer` 字段：
 
 ---
 
+## 充电站数据
+
+仓库附带 `data/stations.csv`（**29,880 站**，3.5 MB），来自多厂商合并去重。
+
+### 覆盖范围
+
+| 城市 | 站数 |
+|---|---|
+| 东莞市 | 6,697 |
+| 深圳市 | 5,293 |
+| 佛山市 | 5,048 |
+| 广州市 | 4,728 |
+| 中山市 | 3,089 |
+| 惠州市 | 2,736 |
+| 江门市 | 810 |
+| 珠海市 | 335 |
+| 其他（汕尾/肇庆/阳江/清远等） | 555 |
+
+### 数据来源
+
+| 厂商 | 原始记录 | 说明 |
+|---|---|---|
+| NBlinks（涌鑫白牌） | 19,386 | 免登录接口，20 km 搜索半径 |
+| 小兔充充 xtcc | 6,262 | HMAC-SHA1 签名，3 km 半径 |
+| 乐摇摇 leyaoyao | 4,268 | 免登录，5 km 半径 |
+| 驴充充 lvcchong | 679 | 免登录，60 条/点 |
+| 毛豆充 hmc | 655 | 免登录，20 km 半径 |
+
+**多源交叉验证**：338 站被 2 个以上厂商同时收录（`n_sources > 1`），可信度更高。
+
+### CSV 字段
+
+| 字段 | 说明 |
+|---|---|
+| `cluster_id` | 站点 ID（去重后） |
+| `name` / `address` | 名称 / 地址 |
+| `city` | 城市（采集时按坐标推断） |
+| `lat` / `lng` | 经纬度（**GCJ-02 坐标系**，与高德/腾讯一致，不是 WGS84） |
+| `ports_total` / `ports_free` | 端口总数 / 空闲数（**采集那一刻的快照**，非实时） |
+| `sources` | 数据来源，多个用逗号分隔 |
+| `n_sources` | 被几个厂商收录（>1 表示交叉验证） |
+| `geo_trusted` | 坐标是否可信（0 表示该源坐标是填充的假点） |
+
+### 导入数据库
+
+CSV 可以直接导入 SQLite 或 Excel：
+
+```python
+import csv, sqlite3
+
+con = sqlite3.connect('stations.db')
+con.execute('''CREATE TABLE stations (
+  cluster_id INTEGER PRIMARY KEY, name TEXT, address TEXT, city TEXT,
+  lat REAL, lng REAL, ports_total INTEGER, ports_free INTEGER,
+  sources TEXT, n_sources INTEGER, geo_trusted INTEGER)''')
+
+with open('data/stations.csv', encoding='utf-8-sig') as f:
+    rows = list(csv.DictReader(f))
+con.executemany('INSERT INTO stations VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    [(r['cluster_id'], r['name'], r['address'], r['city'],
+      r['lat'], r['lng'], r['ports_total'], r['ports_free'],
+      r['sources'], r['n_sources'], r['geo_trusted']) for r in rows])
+con.commit()
+```
+
+### 重新导出
+
+```bash
+python tools/export-stations-csv.py
+```
+
+### 数据时效
+
+- **端口空闲数是采集时刻快照**，不是实时数据
+- 站点坐标来自厂商接口，可能有个别偏差
+- 去重按 0.001°（约 111 m）网格聚类，同格视为同一物理站
+
+---
+
 ## 已知限制
 
 | 限制 | 说明 |
