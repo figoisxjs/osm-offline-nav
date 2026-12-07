@@ -402,15 +402,25 @@ const server = http.createServer((req, res) => {
 
   // TileJSON
   if (p === '/tiles.json') {
+    // 用请求头动态拼出绝对 URL —— 无论从 localhost、局域网 IP 还是域名访问都正确。
+    // MapLibre 对内联 style 里的相对瓦片路径解析不可靠（会全部 errored），
+    // 所以这里必须给绝对地址。
+    const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+    const base = `${proto}://${host}`;
+
     const tj = {
       tilejson: '2.2.0', name: meta.name || 'guangdong', format: meta.format || 'pbf',
       minzoom: +(meta.minzoom || 0), maxzoom: +(meta.maxzoom || 16),
       bounds: (meta.bounds || '-180,-85,180,85').split(',').map(Number),
       center: (meta.center || '0,0,0').split(',').map(Number),
-      tiles: [`http://localhost:${PORT}/tiles/{z}/{x}/{y}.pbf`],
+      tiles: [`${base}/tiles/{z}/{x}/{y}.pbf`],
       vector_layers: (() => { try { return JSON.parse(meta.json || '{}').vector_layers || []; } catch { return []; } })(),
     };
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',   // 地址随 Host 变化，不能缓存
+    });
     return res.end(JSON.stringify(tj));
   }
 
@@ -709,8 +719,12 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n[ready] http://localhost:${PORT}/`);
-  console.log(`[ready] Valhalla 代理: http://localhost:${PORT}/valhalla/route`);
-  console.log(`[ready] 健康检查:     http://localhost:${PORT}/health\n`);
+// 监听地址：默认 0.0.0.0（局域网可访问），可用 HOST 环境变量限制
+const HOST = process.env.HOST || '0.0.0.0';
+
+server.listen(PORT, HOST, () => {
+  const shown = HOST === '0.0.0.0' ? 'localhost' : HOST;
+  console.log(`\n[ready] http://${shown}:${PORT}/  (监听 ${HOST}:${PORT})`);
+  console.log(`[ready] Valhalla 代理: http://${shown}:${PORT}/valhalla/route`);
+  console.log(`[ready] 健康检查:     http://${shown}:${PORT}/health\n`);
 });

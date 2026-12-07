@@ -683,9 +683,10 @@ function poiDisplayName(props) {
 const style = {
   version: 8,
   name: 'Guangdong OSM Nav',
-  glyphs: 'http://localhost:8090/fonts/{fontstack}/{range}.pbf',
-  sprite: 'http://localhost:8090/sprites/ospoi?v=3',
-  sources: { omt: { type: 'vector', url: 'http://localhost:8090/tiles.json' } },
+  // 全部用相对路径：无论从 localhost 还是局域网 IP 访问都能正确加载
+  glyphs: '/fonts/{fontstack}/{range}.pbf',
+  sprite: '/sprites/ospoi?v=3',
+  sources: { omt: { type: 'vector', url: '/tiles.json' } },
   layers: [
     { id:'background', type:'background', paint:{ 'background-color':'#dceaf2' } },
     { id:'landuse', type:'fill', source:'omt','source-layer':'landuse',

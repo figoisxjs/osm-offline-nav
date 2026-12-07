@@ -123,6 +123,96 @@ MAP_PORT=8090
 
 ---
 
+## NAS 存储版部署（推荐）
+
+数据全部放 NAS，目标机只存代码、镜像和一个 Valhalla 瓦片缓存卷。
+
+### 为什么大多数据能放 NAS
+
+瓦片查询是**按索引的随机读**，不是全表扫描：
+
+| 操作 | CIFS 上耗时 |
+|---|---|
+| 单个瓦片查询 | **1.4 ms** |
+| 50 个瓦片 | **5 ms** |
+| places.db 启动加载（87.9 万条） | 3.9 s（仅一次） |
+| roads.db 启动加载 | 0.8 s |
+| stations_all.db 启动加载 | 0.8 s |
+
+> `SELECT COUNT(*) FROM tiles` 要 81 秒 —— 但那是全表扫描，真实服务不会这么做。
+
+### NAS 目录布局
+
+```
+//192.168.0.108/downloads/
+├── osm/processed/guangdong_z16.mbtiles     873 MB
+├── osm/db/places.db                        112 MB
+├── osm/db/roads.db                          77 MB
+├── osm/db/stations_all.db                   46 MB
+├── osm/db/height_restrictions.geojson      837 KB
+└── osm/valhalla/valhalla_tiles.tar         368 MB
+```
+
+### 1. 创建 CIFS volume
+
+在**目标机**上执行（不用挂载到文件系统，Docker 直接读）：
+
+```bash
+docker volume create --driver local \
+  --opt type=cifs \
+  --opt device=//192.168.0.108/downloads \
+  --opt o=username=<user>,password=<pw>,vers=2.0,ro,iocharset=utf8 \
+  nas-osm
+```
+
+验证：
+
+```bash
+docker run --rm -v nas-osm:/nas alpine:latest ls -lh /nas/osm/processed/
+```
+
+### 2. 准备 Valhalla 瓦片卷
+
+Valhalla 镜像只认 `/custom_files/valhalla_tiles.tar`，不认环境变量指定的其他路径。
+所以要从 NAS 复制一份到本地卷（一次性，约 30 秒）：
+
+```bash
+docker run --rm -v nas-osm:/nas:ro -v valhalla-tmp:/cf alpine:latest \
+  sh -c 'cp /nas/osm/valhalla/valhalla_tiles.tar /cf/ && cp /nas/osm/valhalla/valhalla.json /cf/'
+```
+
+### 3. 启动
+
+```bash
+docker compose -f docker-compose.nas.yml up -d
+curl http://localhost:8090/health
+```
+
+### ⚠️ compose 的 volume 命名坑
+
+compose 默认给卷加**项目前缀**（`osm-offline-nav_valhalla-tmp`），
+会导致容器挂到空的新卷上，表现为 Valhalla 报
+`No routing tiles found`。
+
+**必须显式指定 `name:`**：
+
+```yaml
+volumes:
+  nas-osm:
+    name: nas-osm
+    external: true
+  valhalla-tmp:
+    name: valhalla-tmp
+    driver: local
+```
+
+### 数据更新
+
+- **充电站**：服务每 8 秒检查 NAS 上的 mtime，变化自动重载，前端 20 秒内自动刷新
+- **瓦片 / 地名索引**：改了需要 `docker compose -f docker-compose.nas.yml restart map-server`
+
+---
+
 ## 网络模式说明
 
 compose 默认用 **`network_mode: host`**，两个容器共享宿主网络。
@@ -182,6 +272,39 @@ docker compose build
 ---
 
 ## 常见问题
+
+### 从局域网其他机器访问不到（502 / 连接被拒）
+
+**三个地方都要对**，缺一个就失败：
+
+1. **服务监听 `0.0.0.0`**（不是 `127.0.0.1`）
+   ```bash
+   ss -tlnp | grep :8090
+   # 要看到 0.0.0.0:8090，不是 127.0.0.1:8090
+   ```
+   compose 里已设 `HOST: "0.0.0.0"`。
+
+2. **前端不能用硬编码的 `localhost`**
+   `web/nav.html` 里的 `glyphs` / `sprite` / `tiles.json` 必须是相对路径。
+   如果写成 `http://localhost:8090/...`，浏览器会去请求**访问者自己**的机器。
+
+3. **TileJSON 的瓦片地址要动态生成**
+   `server_nav.js` 用请求头 `Host` 拼绝对 URL：
+   ```js
+   const host = req.headers['x-forwarded-host'] || req.headers.host;
+   tiles: [`${proto}://${host}/tiles/{z}/{x}/{y}.pbf`]
+   ```
+   **不要用相对路径** `/tiles/{z}/{x}/{y}.pbf` —— MapLibre 对内联 style 的
+   相对瓦片路径解析不可靠，实测会全部进入 `errored` 状态、且不发任何网络请求，
+   表现为「底图空白但路线/POI 正常」。
+
+**诊断命令**：
+
+```bash
+# 从客户端机器执行（注意加 --noproxy，否则可能被本地代理拦截返回 502）
+curl --noproxy "*" -s http://<server-ip>:8090/tiles.json | grep -o '"tiles":\[[^]]*\]'
+# 正确输出应包含客户端访问用的主机名/IP
+```
 
 ### 容器启动后 8090 访问不了
 

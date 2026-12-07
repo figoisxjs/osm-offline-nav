@@ -1,0 +1,82 @@
+# 广东离线地图导航 · Docker Compose（NAS 存储版）
+#
+# 数据全部从 NAS 读取，本地只存代码、镜像和 Valhalla 瓦片缓存。
+#
+# ===== 首次部署 =====
+#   1) 创建 NAS 的 CIFS volume
+#      docker volume create --driver local \
+#        --opt type=cifs \
+#        --opt device=//192.168.0.108/downloads \
+#        --opt o=username=<user>,password=<pw>,vers=2.0,ro,iocharset=utf8 \
+#        nas-osm
+#
+#   2) 把 Valhalla 瓦片从 NAS 复制到本地卷（只做一次，约 30 秒）
+#      docker run --rm -v nas-osm:/nas:ro -v valhalla-tmp:/cf alpine:latest \
+#        sh -c 'cp /nas/osm/valhalla/valhalla_tiles.tar /cf/ && cp /nas/osm/valhalla/valhalla.json /cf/'
+#
+#   3) 启动
+#      docker compose -f docker-compose.nas.yml up -d
+#
+# ===== NAS 数据布局（//192.168.0.108/downloads）=====
+#   osm/processed/guangdong_z16.mbtiles     873 MB  矢量瓦片
+#   osm/db/places.db                        112 MB  地名索引
+#   osm/db/roads.db                          77 MB  道路几何
+#   osm/db/stations_all.db                   46 MB  充电站
+#   osm/db/height_restrictions.geojson      837 KB  限高
+#   osm/valhalla/valhalla_tiles.tar         368 MB  路网瓦片
+
+services:
+  map-server:
+    image: osm-offline-nav:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: osm-map
+    restart: unless-stopped
+    # host 网络：Valhalla 和 map-server 共享宿主网络，直接用 localhost 互访。
+    # WSL2 / 部分 Linux 上 bridge 端口映射不生效，host 最可靠。
+    network_mode: host
+    volumes:
+      - nas-osm:/nas:ro
+    environment:
+      PORT: "${MAP_PORT:-8090}"
+      HOST: "0.0.0.0"          # 局域网可访问
+      MBTILES: /nas/osm/processed/guangdong_z16.mbtiles
+      PLACES_DB: /nas/osm/db/places.db
+      ROADS_DB: /nas/osm/db/roads.db
+      STATIONS_ALL_DB: /nas/osm/db/stations_all.db
+      HEIGHT_GEOJSON: /nas/osm/db/height_restrictions.geojson
+      VALHALLA: "http://localhost:${VALHALLA_PORT:-8002}"
+    depends_on:
+      valhalla:
+        condition: service_healthy
+
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: osm-valhalla
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      # tar 缓存在本地卷（Valhalla 只认 /custom_files/valhalla_tiles.tar）
+      - valhalla-tmp:/custom_files
+    environment:
+      - build_tiles=False
+      - serve_tiles=True
+      - use_tiles_ignore_pbf=True
+      - force_rebuild=False
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  nas-osm:
+    # 显式指定名字，避免 compose 加项目前缀
+    name: nas-osm
+    external: true          # 由 docker volume create 创建
+  valhalla-tmp:
+    # 显式指定名字，避免 compose 加项目前缀（否则会创建空的新卷）
+    name: valhalla-tmp
+    driver: local
