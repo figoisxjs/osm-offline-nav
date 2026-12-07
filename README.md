@@ -63,13 +63,32 @@
 
 ## 快速开始
 
-### 前置条件
+### 方式 A：Docker（推荐）
 
-- **Node.js** ≥ 22（用到内置 `node:sqlite`）
+```bash
+# 1. 准备数据（见 docs/SETUP.md 第 1-5 章）
+mkdir -p data valhalla
+# 把 mbtiles / places.db / roads.db / stations_all.db 放进 data/
+# 把 guangdong-latest.osm.pbf 放进 valhalla/
+
+# 2. 启动
+docker compose up -d
+
+# 3. 访问
+open http://localhost:8090/nav.html
+```
+
+详见 [docs/DOCKER.md](docs/DOCKER.md)
+
+### 方式 B：手动部署
+
+#### 前置条件
+
+- **Node.js** ≥ 24（用到内置 `node:sqlite`）
 - **WSL2 + Docker**（跑 Valhalla）
 - 磁盘约 **1.2 GB**（数据文件）
 
-### 1. 准备数据
+#### 1. 准备数据
 
 数据文件较大，不随仓库分发，需要自己生成。详见 [docs/SETUP.md](docs/SETUP.md)。
 
@@ -125,7 +144,9 @@ node server_nav.js
 | `VALHALLA` | `http://localhost:8002` | Valhalla 地址 |
 | `PLACES_DB` | `./data/places.db` | 地名索引 |
 | `ROADS_DB` | `./data/roads.db` | 道路几何 |
-| `STATIONS_DB` | `Z:\f60\data\stations.db` | 充电站数据库 |
+| `STATIONS_DB` | `Z:\f60\data\stations.db` | 充电站（驴充充旧库） |
+| `STATIONS_ALL_DB` | `Z:\f60\data\stations_all.db` | 充电站（多厂商合并） |
+| `HEIGHT_GEOJSON` | `./data/height_restrictions.geojson` | 限高数据 |
 
 ---
 
@@ -133,6 +154,9 @@ node server_nav.js
 
 ```
 osm-offline-nav/
+├── Dockerfile                 # 服务端镜像（node:24-alpine）
+├── docker-compose.yml         # 一键启动（地图 + Valhalla）
+├── .dockerignore
 ├── server/
 │   └── server_nav.js          # HTTP 服务（瓦片/搜索/代理）
 ├── web/
@@ -142,6 +166,8 @@ osm-offline-nav/
 │   ├── corridor.js            # 道路走廊生成算法
 │   ├── maplibre-gl.{js,css}   # 渲染引擎（本地副本）
 │   └── sprites/               # 图标雪碧图
+├── data/
+│   └── stations.csv           # 充电站数据（29,880 站）
 ├── tools/                     # 数据处理工具链
 │   ├── 01-extract-names.sh    # pbf → 有名称要素
 │   ├── 01b-extract-height.sh  # pbf → 限高要素
@@ -149,9 +175,11 @@ osm-offline-nav/
 │   ├── 03-build-roads.py      # → roads.db (几何)
 │   ├── 04-export-height.py    # → height_restrictions.geojson
 │   ├── 05-build-sprites.py    # → 图标雪碧图
+│   ├── export-stations-csv.py # → data/stations.csv
 │   └── 06*-start-*.sh         # Docker/Valhalla 启动
 └── docs/
-    └── SETUP.md               # 完整部署步骤
+    ├── SETUP.md               # 完整部署步骤（手动）
+    └── DOCKER.md              # Docker 部署
 ```
 
 ---

@@ -1,0 +1,32 @@
+# 构建上下文排除
+# 数据文件通过 volume 挂载，不打进镜像
+
+# 大型数据
+*.osm.pbf
+*.mbtiles
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# 版本控制
+.git
+.gitignore
+
+# 依赖 / 构建产物
+node_modules
+npm-debug.log*
+
+# 文档（不需要进镜像）
+docs
+README.md
+
+# 临时文件
+*.log
+*.tmp
+work/
+__pycache__
+*.pyc
+
+# 系统
+.DS_Store
+Thumbs.db

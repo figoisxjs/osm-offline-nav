@@ -1,0 +1,60 @@
+# 广东离线地图导航 · Docker Compose
+#
+# 启动：
+#   docker compose up -d
+#
+# 首次启动 Valhalla 会从 pbf 构建路网（约 25 分钟），期间 8002 不可用。
+# 构建完成后重启一次 map-server。
+#
+# 数据目录（默认 ./data，可用 DATA_DIR 覆盖）：
+#   guangdong_z16.mbtiles   矢量瓦片 873 MB
+#   places.db               地名索引 111 MB
+#   roads.db                道路几何 77 MB
+#   stations_all.db         充电站 45 MB（可选）
+#   height_restrictions.geojson  限高 837 KB（可选）
+#
+# ⚠️ 使用 host 网络：部分环境（WSL2）下 bridge 模式的端口映射不生效，
+#    host 模式最可靠。两个容器共享宿主网络，直接用 localhost 互访。
+#
+# 自定义：
+#   DATA_DIR=/volume1/osm VALHALLA_DIR=/volume1/valhalla docker compose up -d
+
+services:
+  # ===== 地图服务（瓦片 + 搜索 + 路由代理）=====
+  map-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: osm-offline-nav:latest
+    container_name: osm-map
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - "${DATA_DIR:-./data}:/data:ro"
+    environment:
+      PORT: "${MAP_PORT:-8090}"
+      MBTILES: /data/guangdong_z16.mbtiles
+      PLACES_DB: /data/places.db
+      ROADS_DB: /data/roads.db
+      STATIONS_ALL_DB: /data/stations_all.db
+      HEIGHT_GEOJSON: /data/height_restrictions.geojson
+      VALHALLA: http://localhost:8002
+    depends_on:
+      valhalla:
+        condition: service_started
+
+  # ===== Valhalla 路由引擎 =====
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: osm-valhalla
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - "${VALHALLA_DIR:-./valhalla}:/custom_files"
+    environment:
+      - tile_extract=/custom_files/valhalla_tiles.tar
+      - build_tiles=True
+      - serve_tiles=True
+      - use_tiles_ignore_pbf=True
+      - force_rebuild=False
+      - tile_include_predicted_speeds=False

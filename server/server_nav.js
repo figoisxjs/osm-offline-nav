@@ -54,7 +54,7 @@ try {
 }
 
 // ===== 限高数据 =====
-const HEIGHT_GEOJSON = path.join(__dirname, 'data', 'height_restrictions.geojson');
+const HEIGHT_GEOJSON = process.env.HEIGHT_GEOJSON || path.join(__dirname, 'data', 'height_restrictions.geojson');
 let heightData = null;
 try {
   if (fs.existsSync(HEIGHT_GEOJSON)) {
