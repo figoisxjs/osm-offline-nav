@@ -295,6 +295,62 @@ python tools/export-stations-csv.py
 
 ---
 
+## 设计系统
+
+界面遵循 Apple HIG 的基础层（无障碍、颜色、字体、布局、动效），不套用 iOS/macOS 的导航组件约定。
+
+### 设计令牌
+
+全部颜色、字号、圆角、阴影定义在 `web/nav.html` 的 `:root` 里，light / dark 双套。
+
+```css
+/* 表面 */
+--surface / --surface-2 / --surface-3
+/* 文字（对比度实测）*/
+--label       17.01:1   --label-2   5.23:1   --label-3   3.26:1（仅装饰）
+/* 语义色 */
+--accent  4.70:1   --green  5.39:1   --red  5.38:1   --orange  5.20:1
+/* 字号（7 档，最小 11px）*/
+--t-xs 11 / --t-sm 12 / --t-base 13 / --t-md 15 / --t-lg 17 / --t-xl 20 / --t-2xl 26
+/* 圆角（4 档）*/
+--r-sm 6 / --r-md 10 / --r-lg 14 / --r-pill 999
+```
+
+### 无障碍
+
+| 项目 | 实现 |
+|---|---|
+| 对比度 | 所有文字 ≥4.5:1（装饰性 ≥3:1），实测值写在 CSS 注释里 |
+| 最小字号 | 11px（≈8.25pt），地图标注除外 |
+| 焦点 | `:focus-visible` 统一 2px accent 环，输入框自定义（覆盖浏览器默认黑环） |
+| 减少动效 | `prefers-reduced-motion: reduce` 关闭所有动画，transition 降到 0.01ms |
+| 暗色模式 | `prefers-color-scheme: dark` 切换整套 token，**地图底图同步变暗**（`applyMapTheme()`） |
+| 触摸目标 | 移动端 ≥44px，桌面 ≥28px |
+| 语义标签 | 图层开关带 `aria-pressed`，按钮带 `aria-label` |
+
+### 暗色地图
+
+UI 跟随系统外观时，地图底图也必须跟着变，否则深色面板配浅色地图会割裂。
+`server_nav.js` 之后前端用 `DARK_MAP` 覆盖表通过 `setPaintProperty` 切换 25 个图层颜色，
+并监听 `matchMedia('(prefers-color-scheme: dark)')` 实时响应。
+
+### 地图信息密度
+
+充电站开启 `cluster: true`：z13 及以下聚合成带数量的绿点，z14+ 散开成单体图标。
+解决密集区（深圳福田 z14 有 60+ 站）图标互相压盖的问题。
+
+### 签名元素：图层开关即状态指示器
+
+右下角三个按钮不是普通悬浮按钮，而是**有状态的约束指示器**：
+
+- 开启时整颗按钮变成对应语义色（充电=绿、限高=橙、定位=蓝）
+- 附带当前状态数值（充电站点数 / 当前车高）
+- 一眼能看出"我现在开着哪些约束层"
+
+其余界面保持中性，把颜色留给状态 —— 符合 Apple 的 "branding defers to content"。
+
+---
+
 ## 已知限制
 
 | 限制 | 说明 |

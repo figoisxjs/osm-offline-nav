@@ -7,400 +7,636 @@
 <link rel="stylesheet" href="/maplibre-gl.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗺</text></svg>">
 <style>
+  /* ============================================================
+     设计令牌（Design tokens）
+     来源：Apple HIG — Color / Typography / Layout / Accessibility
+     - 颜色语义化，light + dark 双套
+     - 字号 7 档，最小 11px（≈8.25pt，接近 iOS 最小 11pt）
+     - 圆角 4 档，阴影 3 档
+     对比度均已实测（见注释，均 ≥4.5:1 或 ≥3:1 装饰性）
+     ============================================================ */
+  :root {
+    /* ---- 表面 ---- */
+    --surface:        #ffffff;
+    --surface-2:      #f5f7f9;
+    --surface-3:      #eef1f5;
+    --surface-sunken: #e9edf1;
+
+    /* ---- 文字 ---- */
+    --label:          #1c1c1e;   /* 17.01:1 */
+    --label-2:        #6c6c70;   /*  5.23:1 */
+    --label-3:        #8e8e93;   /*  3.26:1 仅装饰 */
+    --label-on-color: #ffffff;
+
+    /* ---- 分隔 ---- */
+    --separator:        #e3e6ea;
+    --separator-strong: #d1d5db;
+
+    /* ---- 主色 ---- */
+    --accent:       #0071e3;   /*  4.70:1 */
+    --accent-hover: #0062c4;
+    --accent-soft:  #e8f2fe;
+
+    /* ---- 语义色（绿=起点/可用，红=终点/排除，橙=警告/限高）---- */
+    --green:       #1f7a35;   /*  5.39:1 */
+    --green-soft:  #e7f6ec;
+    --red:         #d70015;   /*  5.38:1 */
+    --red-soft:    #fdecee;
+    --orange:      #b25000;   /*  5.20:1 */
+    --orange-soft: #fff3e6;
+
+    /* ---- 圆角 ---- */
+    --r-sm:   6px;
+    --r-md:   10px;
+    --r-lg:   14px;
+    --r-pill: 999px;
+
+    /* ---- 字号 ---- */
+    --t-xs:   11px;
+    --t-sm:   12px;
+    --t-base: 13px;
+    --t-md:   15px;
+    --t-lg:   17px;
+    --t-xl:   20px;
+    --t-2xl:  26px;
+
+    /* ---- 阴影（单层轻阴影，替代原来的多档硬阴影）---- */
+    --shadow-1: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04);
+    --shadow-2: 0 4px 16px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
+    --shadow-3: 0 8px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06);
+
+    /* ---- 导航栏（深底，全程反色）---- */
+    --nav-bg:   #12212f;
+    --nav-fg:   #ffffff;
+    --nav-fg-2: #a9c0d4;
+    --nav-line: #40586d;
+  }
+
+  /* ===== 暗色 ===== */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface:        #1c1c1e;
+      --surface-2:      #2c2c2e;
+      --surface-3:      #3a3a3c;
+      --surface-sunken: #252527;
+
+      --label:          #f2f2f7;   /* 15.25:1 */
+      --label-2:        #aeaeb2;   /*  7.69:1 */
+      --label-3:        #8e8e93;   /*  5.22:1 */
+      --label-on-color: #ffffff;
+
+      --separator:        #38383a;
+      --separator-strong: #48484a;
+
+      --accent:       #0a84ff;   /*  4.66:1 */
+      --accent-hover: #409cff;
+      --accent-soft:  #0a2540;
+
+      --green:       #30d158;   /*  8.42:1 */
+      --green-soft:  #102a1a;
+      --red:         #ff453a;   /*  4.99:1 */
+      --red-soft:    #3a1512;
+      --orange:      #ff9f0a;   /*  8.28:1 */
+      --orange-soft: #3a2506;
+
+      --shadow-1: 0 1px 3px rgba(0,0,0,.45);
+      --shadow-2: 0 4px 16px rgba(0,0,0,.55);
+      --shadow-3: 0 8px 28px rgba(0,0,0,.65);
+
+      --nav-bg:   #0a0f14;
+      --nav-fg:   #ffffff;
+      --nav-fg-2: #a9c0d4;
+      --nav-line: #34495e;
+    }
+  }
+
+  /* ===== 基础 ===== */
   * { box-sizing: border-box; }
-  html, body { margin:0; padding:0; height:100%; overflow:hidden;
-    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  html, body {
+    margin:0; padding:0; height:100%; overflow:hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--label);
+  }
   #map { position:absolute; inset:0; background:#dceaf2; }
+
+  /* ===== 焦点（键盘可达）===== */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  /* 鼠标点击不显示焦点环 */
+  :focus:not(:focus-visible) { outline: none; }
+
+  /* ===== 减少动效 ===== */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 
   /* ===== 路线面板 ===== */
   .route-panel {
     position:absolute; top:12px; left:12px; z-index:30;
     width:340px; max-width:calc(100vw - 24px);
-    background:#fff; border-radius:12px;
-    box-shadow:0 4px 20px rgba(0,0,0,.16);
+    background: var(--surface);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-2);
     overflow:visible;
   }
   .route-panel > .rp-head {
     padding:12px 14px 8px; display:flex; align-items:center; gap:8px;
-    border-radius:12px 12px 0 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
   }
-  .rp-title { font-size:14px; font-weight:700; color:#1a2b3c; flex:1; }
+  .rp-title { font-size:var(--t-md); font-weight:600; color:var(--label); flex:1; }
   .rp-toggle { display: none; }   /* 仅移动端显示 */
   .rp-body { padding:0 14px 12px; }
   .rp-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; position:relative; }
   .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
-  .dot.start { background:#22a06b; }
-  .dot.end { background:#e5484d; }
+  .dot.start { background: var(--green); }
+  .dot.end   { background: var(--red); }
   .rp-input {
-    flex:1; border:1px solid #dde3e9; border-radius:8px; padding:8px 10px;
-    font-size:13px; outline:none; font-family:inherit; background:#fafcfd;
+    flex:1; border:1px solid var(--separator-strong); border-radius: var(--r-md);
+    padding:9px 11px; font-size:var(--t-base); outline:none; font-family:inherit;
+    background: var(--surface-2); color: var(--label);
+    transition: border-color .15s, background .15s;
   }
-  .rp-input:focus { border-color:#3b82f6; background:#fff; }
+  .rp-input::placeholder { color: var(--label-2); }
+  .rp-input:focus {
+    border-color: var(--accent); background: var(--surface);
+  }
+  /* 输入框的焦点环：用 accent 色，覆盖浏览器默认的黑色环 */
+  .rp-input:focus-visible,
+  .veh-row input:focus-visible,
+  .excl-radius-row select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
 
   /* ===== 搜索建议下拉 ===== */
   .suggest {
     position:absolute; top:100%; left:18px; right:0; z-index:60;
-    background:#fff; border:1px solid #dde3e9; border-top:none;
-    border-radius:0 0 8px 8px; box-shadow:0 6px 18px rgba(0,0,0,.14);
+    background: var(--surface);
+    border:1px solid var(--separator); border-top:none;
+    border-radius:0 0 var(--r-md) var(--r-md);
+    box-shadow: var(--shadow-3);
     max-height:280px; overflow-y:auto; display:none;
   }
   .suggest.show { display:block; }
   .suggest-item {
-    padding:8px 10px; cursor:pointer; border-bottom:1px solid #f2f6f9;
-    font-size:12.5px; color:#2c3a48; display:flex; align-items:center; gap:7px;
+    padding:9px 11px; cursor:pointer; border-bottom:1px solid var(--separator);
+    font-size:var(--t-base); color: var(--label);
+    display:flex; align-items:center; gap:8px;
   }
   .suggest-item:last-child { border-bottom:none; }
-  .suggest-item:hover, .suggest-item.active { background:#eef6ff; }
-  .suggest-item .s-icon { flex-shrink:0; font-size:14px; width:18px; text-align:center; }
+  .suggest-item:hover, .suggest-item.active { background: var(--accent-soft); }
+  .suggest-item .s-icon { flex-shrink:0; font-size:var(--t-md); width:18px; text-align:center; }
   .suggest-item .s-body { flex:1; min-width:0; }
   .suggest-item .s-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .suggest-item .s-meta { font-size:10.5px; color:#93a3b2; margin-top:1px; }
-  .suggest-empty { padding:10px 12px; font-size:12px; color:#a8b6c4; text-align:center; }
-  .suggest-loading { padding:10px 12px; font-size:12px; color:#7a8fa3; text-align:center; }
+  .suggest-item .s-meta { font-size:var(--t-xs); color: var(--label-2); margin-top:2px; }
+  .suggest-empty { padding:12px; font-size:var(--t-sm); color: var(--label-2); text-align:center; }
+  .suggest-loading { padding:12px; font-size:var(--t-sm); color: var(--label-2); text-align:center; }
 
-  /* ===== 模式按钮 ===== */
-  .rp-modes { display:flex; gap:6px; margin:10px 0; }
-  .mode-btn {
-    flex:1; padding:7px 4px; border:1px solid #dde3e9; background:#fafcfd;
-    border-radius:8px; font-size:12px; cursor:pointer; color:#556;
-    font-family:inherit; transition:all .15s;
+  /* ===== 模式分段控件 ===== */
+  .rp-modes {
+    display:flex; gap:2px; margin:10px 0;
+    background: var(--surface-3);
+    border-radius: var(--r-md); padding:2px;
   }
-  .mode-btn.active { background:#1a2b3c; color:#fff; border-color:#1a2b3c; }
-  .mode-btn:hover:not(.active) { background:#f0f4f8; }
+  .mode-btn {
+    flex:1; padding:8px 4px; border:none; background:transparent;
+    border-radius: var(--r-sm); font-size:var(--t-base); cursor:pointer;
+    color: var(--label-2); font-family:inherit;
+    transition: background .15s, color .15s;
+  }
+  .mode-btn.active {
+    background: var(--surface); color: var(--label);
+    font-weight:600; box-shadow: var(--shadow-1);
+  }
+  .mode-btn:hover:not(.active) { color: var(--label); }
+  @media (prefers-color-scheme: dark) {
+    .mode-btn.active { background: var(--surface-3); }
+  }
 
   /* ===== 车辆尺寸 ===== */
-  .veh-section { margin:8px 0 10px; border-top:1px solid #eef2f6; padding-top:8px; }
-  .veh-toggle { display:flex; align-items:center; gap:6px; font-size:12px; color:#556;
-    cursor:pointer; user-select:none; font-weight:600; }
-  .veh-toggle .arrow { transition:transform .2s; font-size:10px; color:#93a3b2; }
+  .veh-section { margin:8px 0 10px; border-top:1px solid var(--separator); padding-top:9px; }
+  .veh-toggle { display:flex; align-items:center; gap:6px; font-size:var(--t-sm);
+    color: var(--label-2); cursor:pointer; user-select:none; font-weight:600; }
+  .veh-toggle .arrow { transition:transform .2s; font-size:var(--t-xs); color: var(--label-2); }
   .veh-toggle.open .arrow { transform:rotate(90deg); }
-  .veh-badge { margin-left:auto; background:#eef4f9; color:#4a6a8a;
-    font-size:10px; padding:1px 7px; border-radius:9px;
-    border:1px solid #d5e3ee; font-variant-numeric:tabular-nums; }
+  .veh-badge { margin-left:auto; background: var(--surface-3); color: var(--label-2);
+    font-size:var(--t-xs); padding:2px 8px; border-radius: var(--r-pill);
+    border:1px solid var(--separator); font-variant-numeric:tabular-nums; font-weight:600; }
   .veh-body { display:none; margin-top:8px; }
   .veh-body.open { display:block; }
   .veh-presets { display:flex; gap:5px; margin-bottom:8px; }
-  .veh-preset { flex:1; padding:6px 2px; border:1px solid #dde3e9; background:#fafcfd;
-    border-radius:6px; font-size:10.5px; color:#5e7286; cursor:pointer;
-    font-family:inherit; transition:all .15s; white-space:nowrap; }
-  .veh-preset:hover { background:#f0f6fc; }
-  .veh-preset.active { background:#1a2b3c; color:#fff; border-color:#1a2b3c; }
-  .veh-row { display:flex; align-items:center; gap:7px; margin-bottom:6px;
-    font-size:11.5px; color:#5e7286; }
+  .veh-preset { flex:1; padding:7px 2px; border:1px solid var(--separator-strong);
+    background: var(--surface-2); border-radius: var(--r-sm); font-size:var(--t-xs);
+    color: var(--label-2); cursor:pointer; font-family:inherit;
+    transition: background .15s; white-space:nowrap; }
+  .veh-preset:hover { background: var(--surface-3); }
+  .veh-preset.active {
+    background: var(--accent); color: var(--label-on-color);
+    border-color: var(--accent); font-weight:600;
+  }
+  .veh-row { display:flex; align-items:center; gap:8px; margin-bottom:6px;
+    font-size:var(--t-sm); color: var(--label-2); }
   .veh-row label { width:32px; flex-shrink:0; }
-  .veh-row input { flex:1; padding:5px 8px; border:1px solid #dde3e9; border-radius:5px;
-    font-size:12px; font-family:inherit; outline:none; background:#fff;
-    font-variant-numeric:tabular-nums; }
-  .veh-row input:focus { border-color:#3b82f6; }
-  .veh-note { font-size:10px; color:#93a3b2; margin-top:6px; line-height:1.5; }
+  .veh-row input { flex:1; padding:6px 9px; border:1px solid var(--separator-strong);
+    border-radius: var(--r-sm); font-size:var(--t-base); font-family:inherit; outline:none;
+    background: var(--surface); color: var(--label); font-variant-numeric:tabular-nums; }
+  .veh-row input:focus { border-color: var(--accent); }
+  .veh-note { font-size:var(--t-xs); color: var(--label-2); margin-top:7px; line-height:1.5; }
 
   /* ===== 途经点/排除区 ===== */
-  .adv-section { margin-top:10px; border-top:1px solid #eef2f6; padding-top:9px; }
-  .adv-toggle { display:flex; align-items:center; gap:6px; font-size:12px; color:#556;
-    cursor:pointer; user-select:none; font-weight:600; }
-  .adv-toggle .arrow { transition:transform .2s; font-size:10px; color:#93a3b2; }
+  .adv-section { margin-top:10px; border-top:1px solid var(--separator); padding-top:9px; }
+  .adv-toggle { display:flex; align-items:center; gap:6px; font-size:var(--t-sm);
+    color: var(--label-2); cursor:pointer; user-select:none; font-weight:600; }
+  .adv-toggle .arrow { transition:transform .2s; font-size:var(--t-xs); color: var(--label-2); }
   .adv-toggle.open .arrow { transform:rotate(90deg); }
   .adv-body { display:none; margin-top:8px; }
   .adv-body.open { display:block; }
   .adv-list { margin-bottom:6px; }
-  .adv-item { display:flex; align-items:center; gap:6px; padding:5px 7px;
-    background:#f8fafc; border:1px solid #e6edf3; border-radius:6px;
-    margin-bottom:5px; font-size:11.5px; color:#48586a; }
-  .adv-item .idx { width:16px; height:16px; border-radius:50%; background:#2b7fff; color:#fff;
-    font-size:10px; display:flex; align-items:center; justify-content:center;
+  .adv-item { display:flex; align-items:center; gap:7px; padding:7px 9px;
+    background: var(--surface-2); border:1px solid var(--separator);
+    border-radius: var(--r-sm); margin-bottom:5px;
+    font-size:var(--t-sm); color: var(--label); }
+  .adv-item .idx { width:18px; height:18px; border-radius:50%;
+    background: var(--accent); color: var(--label-on-color);
+    font-size:var(--t-xs); display:flex; align-items:center; justify-content:center;
     flex-shrink:0; font-weight:700; }
-  .adv-item.excl .idx { background:#e5484d; }
+  .adv-item.excl .idx { background: var(--red); }
   .adv-item .lbl { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     font-variant-numeric:tabular-nums; }
-  .adv-item .del { border:none; background:transparent; color:#c0ccd8; cursor:pointer;
-    font-size:14px; line-height:1; padding:0 2px; }
-  .adv-item .del:hover { color:#e5484d; }
+  .adv-item .del { border:none; background:transparent; color: var(--label-3);
+    cursor:pointer; font-size:var(--t-md); line-height:1; padding:2px 4px;
+    border-radius: var(--r-sm); }
+  .adv-item .del:hover { color: var(--red); background: var(--red-soft); }
   .adv-btns { display:flex; gap:6px; }
-  .adv-btn { flex:1; padding:6px 4px; border:1px dashed #c5d3df; background:#fafcfd;
-    border-radius:6px; font-size:11px; color:#5e7286; cursor:pointer;
-    font-family:inherit; transition:all .15s; }
-  .adv-btn:hover { background:#f0f6fc; border-color:#8fb8dd; color:#3d7ab8; }
-  .adv-btn.active { background:#2b7fff; border-color:#2b7fff; color:#fff; border-style:solid; }
-  .adv-empty { font-size:11px; color:#a8b6c4; padding:4px 2px; }
-  .adv-note { font-size:10.5px; color:#93a3b2; margin-top:6px; line-height:1.5; }
-  .adv-search-hint { font-size:10.5px; color:#c77a1a; margin-top:5px; line-height:1.4; display:none; }
+  .adv-btn { flex:1; padding:8px 4px; border:1px dashed var(--separator-strong);
+    background: var(--surface-2); border-radius: var(--r-sm);
+    font-size:var(--t-sm); color: var(--label-2); cursor:pointer;
+    font-family:inherit; transition: background .15s, border-color .15s, color .15s; }
+  .adv-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .adv-btn.active {
+    background: var(--accent); border-color: var(--accent);
+    color: var(--label-on-color); border-style:solid; font-weight:600;
+  }
+  .adv-empty { font-size:var(--t-sm); color: var(--label-2); padding:5px 2px; }
+  .adv-badge {
+    display:none; margin-left:auto;
+    background: var(--accent); color: var(--label-on-color);
+    font-size:var(--t-xs); font-weight:600;
+    padding:2px 8px; border-radius: var(--r-pill);
+    font-variant-numeric: tabular-nums;
+  }
+  .adv-badge.show { display:inline-block; }
+  .adv-note { font-size:var(--t-xs); color: var(--label-2); margin-top:7px; line-height:1.6; }
+  .adv-note b { color: var(--label); font-weight:600; }
+  .adv-search-hint { font-size:var(--t-xs); color: var(--orange); margin-top:6px;
+    line-height:1.5; display:none; }
   .adv-search-hint.show { display:block; }
-  .excl-radius-row { display:none; align-items:center; gap:6px; margin-top:6px;
-    font-size:11px; color:#66788a; }
+  .excl-radius-row { display:none; align-items:center; gap:8px; margin-top:7px;
+    font-size:var(--t-sm); color: var(--label-2); }
   .excl-radius-row.show { display:flex; }
-  .excl-radius-row select { flex:1; padding:4px 6px; border:1px solid #dde3e9; border-radius:5px;
-    font-size:11px; font-family:inherit; background:#fff; outline:none; }
-  .variant-row { display:none; align-items:flex-start; gap:6px; margin-top:8px;
-    font-size:10.5px; color:#66788a; line-height:1.4; cursor:pointer; }
+  .excl-radius-row select { flex:1; padding:6px 8px; border:1px solid var(--separator-strong);
+    border-radius: var(--r-sm); font-size:var(--t-sm); font-family:inherit;
+    background: var(--surface); color: var(--label); outline:none; }
+  .variant-row { display:none; align-items:flex-start; gap:7px; margin-top:9px;
+    font-size:var(--t-xs); color: var(--label-2); line-height:1.5; cursor:pointer; }
   .variant-row.show { display:flex; }
-  .variant-row input { margin-top:2px; flex-shrink:0; }
+  .variant-row input { margin-top:2px; flex-shrink:0; accent-color: var(--accent); }
 
   /* ===== 操作按钮 ===== */
-  .rp-actions { display:flex; gap:8px; margin-top:10px; }
-  .btn-primary { flex:1; padding:10px; border:none; border-radius:8px;
-    background:#1a2b3c; color:#fff; font-size:13px; font-weight:600;
-    cursor:pointer; font-family:inherit; }
-  .btn-primary:disabled { background:#b6c0c9; cursor:not-allowed; }
-  .btn-secondary { padding:10px 14px; border:1px solid #dde3e9; border-radius:8px;
-    background:#fff; color:#556; font-size:13px; cursor:pointer; font-family:inherit; }
-  .rp-hint { font-size:11.5px; color:#8494a4; margin-top:8px; line-height:1.5; }
-  .locate-start-btn { margin-top:8px; width:100%; padding:9px; border:1px solid #2b7fff;
-    border-radius:8px; background:#eef5ff; color:#1f6feb; font-size:12.5px;
-    font-weight:600; cursor:pointer; font-family:inherit; display:none; }
-  .locate-start-btn:hover { background:#e3efff; }
+  .rp-actions { display:flex; gap:8px; margin-top:12px; }
+  .btn-primary {
+    flex:1; padding:11px; border:none; border-radius: var(--r-md);
+    background: var(--accent); color: var(--label-on-color);
+    font-size:var(--t-base); font-weight:600; cursor:pointer; font-family:inherit;
+    transition: background .15s;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-primary:disabled { background: var(--surface-3); color: var(--label-3); cursor:not-allowed; }
+  .btn-secondary { padding:11px 15px; border:1px solid var(--separator-strong);
+    border-radius: var(--r-md); background: var(--surface); color: var(--label-2);
+    font-size:var(--t-base); cursor:pointer; font-family:inherit;
+    transition: background .15s, color .15s; }
+  .btn-secondary:hover { background: var(--surface-2); color: var(--label); }
+  .rp-hint { font-size:var(--t-xs); color: var(--label-2); margin-top:9px; line-height:1.5; }
+  .locate-start-btn {
+    margin-top:9px; width:100%; padding:10px; border:1px solid var(--accent);
+    border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent);
+    font-size:var(--t-sm); font-weight:600; cursor:pointer; font-family:inherit; display:none;
+  }
+  .locate-start-btn:hover { background: var(--accent); color: var(--label-on-color); }
 
   /* ===== 路线摘要 ===== */
-  .route-summary { margin-top:10px; padding:10px; background:#f6f9fb;
-    border-radius:8px; border:1px solid #e3ebf2; display:none; }
+  .route-summary { margin-top:12px; padding:12px; background: var(--surface-2);
+    border-radius: var(--r-md); border:1px solid var(--separator); display:none; }
   .route-summary.show { display:block; }
   .rs-main { display:flex; align-items:baseline; gap:10px; margin-bottom:4px; }
-  .rs-dist { font-size:20px; font-weight:700; color:#1a2b3c; }
-  .rs-time { font-size:15px; font-weight:600; color:#2d7d5a; }
-  .rs-sub { font-size:11.5px; color:#7a8a9a; }
-  .nav-start-btn { margin-top:8px; width:100%; padding:10px; border:none; border-radius:8px;
-    background:#2d7d5a; color:#fff; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
-  .rs-actions { display:flex; gap:8px; margin-top:8px; }
-  .rs-steps-btn { padding:10px 14px; border:1px solid #dde3e9; border-radius:8px;
-    background:#fff; color:#445566; font-size:12.5px; cursor:pointer; font-family:inherit;
-    white-space:nowrap; flex-shrink:0; }
-  .rs-steps-btn:hover { background:#f0f6fc; border-color:#9cc3e8; }
+  .rs-dist { font-size:var(--t-xl); font-weight:700; color: var(--label);
+    font-variant-numeric: tabular-nums; }
+  .rs-time { font-size:var(--t-md); font-weight:600; color: var(--green); }
+  .rs-sub { font-size:var(--t-xs); color: var(--label-2); }
+  .nav-start-btn { margin-top:9px; width:100%; padding:11px; border:none;
+    border-radius: var(--r-md); background: var(--green); color: var(--label-on-color);
+    font-size:var(--t-base); font-weight:600; cursor:pointer; font-family:inherit;
+    transition: filter .15s; }
+  .nav-start-btn:hover { filter: brightness(.92); }
+  .rs-actions { display:flex; gap:8px; margin-top:9px; }
+  .rs-steps-btn { padding:11px 15px; border:1px solid var(--separator-strong);
+    border-radius: var(--r-md); background: var(--surface); color: var(--label-2);
+    font-size:var(--t-sm); cursor:pointer; font-family:inherit;
+    white-space:nowrap; flex-shrink:0; transition: background .15s; }
+  .rs-steps-btn:hover { background: var(--surface-3); color: var(--label); }
   .rs-actions .nav-start-btn { margin-top:0; flex:1; width:auto; }
-  #stepsHeadClose { display:none; border:none; background:#f1f4f7; color:#667788;
-    width:26px; height:26px; border-radius:7px; font-size:13px; cursor:pointer; margin-left:8px; }
+  #stepsHeadClose { display:none; border:none; background: var(--surface-3);
+    color: var(--label-2); width:28px; height:28px; border-radius: var(--r-sm);
+    font-size:var(--t-base); cursor:pointer; margin-left:8px;
+    align-items:center; justify-content:center; }
+  #stepsHeadClose:hover { background: var(--separator-strong); color: var(--label); }
 
   /* ===== 导航步骤 ===== */
   .steps-panel { position:absolute; top:0; left:364px; bottom:0; width:320px; z-index:28;
-    background:#fff; box-shadow:2px 0 16px rgba(0,0,0,.08);
+    background: var(--surface); box-shadow: var(--shadow-2);
     display:none; flex-direction:column; }
   .steps-panel.show { display:flex; }
-  .steps-head { padding:12px 14px; border-bottom:1px solid #eef2f6;
-    font-size:13px; font-weight:700; color:#1a2b3c; display:flex; justify-content:space-between; }
+  .steps-head { padding:13px 15px; border-bottom:1px solid var(--separator);
+    font-size:var(--t-base); font-weight:600; color: var(--label);
+    display:flex; align-items:center; justify-content:space-between; }
   .steps-list { overflow-y:auto; flex:1; }
-  .step-item { padding:11px 14px; border-bottom:1px solid #f4f7fa;
-    display:flex; gap:10px; align-items:flex-start; cursor:pointer; }
-  .step-item:hover { background:#f8fbfd; }
-  .step-icon { font-size:19px; width:26px; text-align:center; flex-shrink:0; }
+  .step-item { padding:12px 15px; border-bottom:1px solid var(--separator);
+    display:flex; gap:11px; align-items:flex-start; cursor:pointer;
+    transition: background .12s; }
+  .step-item:hover { background: var(--surface-2); }
+  .step-icon { font-size:var(--t-xl); width:26px; text-align:center; flex-shrink:0; }
   .step-body { flex:1; min-width:0; }
-  .step-txt { font-size:13px; color:#26323d; line-height:1.45; }
-  .step-meta { font-size:11px; color:#93a3b2; margin-top:3px; }
+  .step-txt { font-size:var(--t-base); color: var(--label); line-height:1.5; }
+  .step-meta { font-size:var(--t-xs); color: var(--label-2); margin-top:3px; }
 
-  /* ===== 底部导航栏 ===== */
+  /* ===== 底部导航栏（全程深底反色，不跟随系统外观）===== */
   .nav-bar { position:absolute; bottom:0; left:0; right:0; z-index:40;
-    background:#12212f; color:#fff;
+    background: var(--nav-bg); color: var(--nav-fg);
     transform:translateY(100%); transition:transform .3s ease;
-    box-shadow:0 -4px 24px rgba(0,0,0,.28); }
+    box-shadow: 0 -4px 24px rgba(0,0,0,.28); }
   .nav-bar.show { transform:translateY(0); }
   .nb-main { display:flex; align-items:center; gap:16px; padding:14px 20px; }
-  .nb-icon { width:54px; height:54px; border-radius:12px; background:#22394d;
-    display:flex; align-items:center; justify-content:center; font-size:27px; flex-shrink:0; }
+  .nb-icon { width:54px; height:54px; border-radius: var(--r-lg);
+    background: rgba(255,255,255,.10);
+    display:flex; align-items:center; justify-content:center;
+    font-size:var(--t-2xl); flex-shrink:0; }
   .nb-text { flex:1; min-width:0; }
-  .nb-dist { font-size:27px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
-  .nb-instr { font-size:14px; color:#a9c0d4; margin-top:4px;
+  .nb-dist { font-size:var(--t-2xl); font-weight:700; line-height:1.1;
+    font-variant-numeric:tabular-nums; color: var(--nav-fg); }
+  .nb-instr { font-size:var(--t-md); color: var(--nav-fg-2); margin-top:4px;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .nb-stop { padding:9px 16px; border:1px solid #40586d; background:transparent;
-    color:#dde8f0; border-radius:8px; font-size:13px; cursor:pointer; font-family:inherit; flex-shrink:0; }
-  .nb-mute { padding:9px 12px; border:1px solid #40586d; background:transparent;
-    color:#dde8f0; border-radius:8px; font-size:16px; cursor:pointer; flex-shrink:0; }
-  .nb-progress { height:3px; background:#2c4459; }
-  .nb-progress-bar { height:100%; background:#3fbf83; width:0%; transition:width .4s; }
+  .nb-stop { padding:10px 17px; border:1px solid var(--nav-line); background:transparent;
+    color: var(--nav-fg); border-radius: var(--r-md); font-size:var(--t-base);
+    cursor:pointer; font-family:inherit; flex-shrink:0; transition: background .15s; }
+  .nb-stop:hover { background: rgba(255,255,255,.10); }
+  .nb-mute { padding:10px 13px; border:1px solid var(--nav-line); background:transparent;
+    color: var(--nav-fg); border-radius: var(--r-md); font-size:var(--t-md);
+    cursor:pointer; flex-shrink:0; transition: background .15s; }
+  .nb-mute:hover { background: rgba(255,255,255,.10); }
+  .nb-progress { height:3px; background: rgba(255,255,255,.15); }
+  .nb-progress-bar { height:100%; background: var(--green); width:0%;
+    transition:width .4s; }
 
-  /* ===== 地图按钮 ===== */
-  /* ===== 地图操作按钮（统一样式）===== */
+  /* ===== 地图工具（约束指示器）=====
+     签名元素：不是三个普通按钮，而是有状态的"图层约束"指示器。
+     开启时整颗按钮变成对应语义色 —— 一眼看出当前开着哪些约束层。 */
+  .map-tools {
+    position:absolute; right:12px; top:50%; transform:translateY(-50%);
+    z-index:25; display:flex; flex-direction:column; gap:8px;
+    align-items:flex-end;
+  }
   .map-act-btn {
-    position:absolute; right:12px; z-index:25;
-    padding:9px 14px; border-radius:22px;
-    background:#fff; border:none; cursor:pointer;
-    box-shadow:0 2px 12px rgba(0,0,0,.2);
-    font-size:12.5px; font-family:inherit; color:#4a5a6a; font-weight:600;
-    transition: all .15s; white-space:nowrap;
-    display:flex; align-items:center; gap:4px;
+    padding:10px 15px; border-radius: var(--r-pill);
+    background: var(--surface); border:1px solid var(--separator);
+    cursor:pointer; box-shadow: var(--shadow-1);
+    font-size:var(--t-sm); font-family:inherit; color: var(--label-2);
+    font-weight:600; white-space:nowrap;
+    display:flex; align-items:center; gap:6px;
+    transition: background .15s, color .15s, border-color .15s, box-shadow .15s;
+    min-height:44px;
   }
-  .map-act-btn:hover { box-shadow:0 3px 16px rgba(0,0,0,.28); background:#fafcfd; }
-  .map-act-btn:active { transform: scale(.96); }
-  /* 三个按钮的垂直位置 */
-  #locateBtn       { bottom: 92px; }
-  #heightToggleBtn { bottom: 142px; }
-  #csToggleBtn     { bottom: 192px; }
-  /* 激活态 */
-  .map-act-btn.active { background:#2b7fff; color:#fff; }
-  #heightToggleBtn.active { background:#d63031; color:#fff; }
-  #csToggleBtn.active { background:#16a34a; color:#fff; }
-  /* 定位中动画 */
-  .map-act-btn.locating { animation: pulse 1.2s infinite; }
-  @keyframes pulse {
-    0%,100% { box-shadow:0 2px 12px rgba(0,0,0,.2); }
-    50%     { box-shadow:0 2px 14px rgba(43,127,255,.6); }
+  .map-act-btn:hover { box-shadow: var(--shadow-2); color: var(--label); }
+  .map-act-btn:active { transform: scale(.97); }
+  /* 激活态：语义色 */
+  #csToggleBtn.active     { background: var(--green);  border-color: var(--green);  color:#fff; }
+  #heightToggleBtn.active { background: var(--orange); border-color: var(--orange); color:#fff; }
+  #locateBtn.active       { background: var(--accent); border-color: var(--accent); color:#fff; }
+  /* 计数徽标 */
+  .map-act-btn .cnt {
+    font-size:var(--t-xs); font-variant-numeric:tabular-nums;
+    background: rgba(0,0,0,.06); border-radius: var(--r-pill);
+    padding:1px 6px; margin-left:2px;
+  }
+  .map-act-btn.active .cnt { background: rgba(255,255,255,.22); color:#fff; }
+  /* 定位中：只改边框，不做无限动画（reduced-motion 友好） */
+  .map-act-btn.locating {
+    border-color: var(--accent);
+    animation: locatePulse 1.6s ease-in-out infinite;
+  }
+  @keyframes locatePulse {
+    0%,100% { box-shadow: var(--shadow-1), 0 0 0 0 rgba(0,113,227,.28); }
+    50%     { box-shadow: var(--shadow-1), 0 0 0 6px rgba(0,113,227,0); }
   }
 
-  .loc-info { position:absolute; right:108px; bottom:98px; z-index:26;
-    background:rgba(18,33,47,.92); color:#fff; font-size:11.5px;
-    padding:6px 12px; border-radius:8px; white-space:nowrap;
-    opacity:0; transition:opacity .3s; pointer-events:none;
-    font-variant-numeric: tabular-nums; }
+  .loc-info { position:absolute; right:auto; left:50%; top:76px;
+    transform:translateX(-50%);
+    z-index:26; background: var(--nav-bg); color:#fff;
+    font-size:var(--t-sm); padding:8px 14px; border-radius: var(--r-md);
+    white-space:nowrap; opacity:0; transition:opacity .3s; pointer-events:none;
+    font-variant-numeric: tabular-nums; box-shadow: var(--shadow-2); }
   .loc-info.show { opacity:1; }
 
   .toast { position:absolute; left:50%; bottom:110px; transform:translateX(-50%);
-    z-index:50; background:rgba(18,33,47,.95); color:#fff;
-    padding:10px 20px; border-radius:8px; font-size:13px;
+    z-index:50; background: var(--nav-bg); color:#fff;
+    padding:11px 20px; border-radius: var(--r-md); font-size:var(--t-base);
     opacity:0; transition:opacity .3s; pointer-events:none;
-    max-width:90vw; text-align:center; line-height:1.6; white-space:pre-line; }
+    max-width:90vw; text-align:center; line-height:1.6; white-space:pre-line;
+    box-shadow: var(--shadow-3); }
   .toast.show { opacity:1; }
 
-  .credits { position:absolute; bottom:6px; left:10px; z-index:20; font-size:10px; color:#5a6b7a;
-    background:rgba(255,255,255,.85); padding:2px 7px; border-radius:4px; }
+  .credits { position:absolute; bottom:6px; left:10px; z-index:20;
+    font-size:var(--t-xs); color: var(--label-2);
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    padding:3px 8px; border-radius: var(--r-sm); }
 
-  /* ===== POI 菜单 ===== */
+  /* ===== POI / 地点卡 ===== */
   .poi-menu-popup .maplibregl-popup-content {
-    padding: 0; border-radius: 10px; overflow: hidden;
-    box-shadow: 0 6px 24px rgba(0,0,0,.22);
-    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 0; border-radius: var(--r-lg); overflow: hidden;
+    box-shadow: var(--shadow-3);
+    background: var(--surface);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Microsoft YaHei", sans-serif;
   }
-  .poi-menu-popup .maplibregl-popup-tip { border-top-color: #fff; }
-  .poi-menu-head { padding: 10px 12px 8px; background: #f7fafc; border-bottom: 1px solid #e8eef4; }
-  .poi-menu-name { font-size: 13px; font-weight: 700; color: #1a2b3c;
-    line-height: 1.35; word-break: break-word; }
-  .poi-menu-cat { font-size: 10.5px; color: #8899aa; margin-top: 2px; }
-  .poi-menu-hint { font-size: 10px; color: #2b7fff; margin-top: 5px;
-    background: #eef5ff; padding: 3px 7px; border-radius: 5px; display: inline-block; }
-  .poi-menu-actions { padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .poi-act { padding: 8px 4px; border: 1px solid #dde3e9; border-radius: 7px;
-    background: #fff; font-size: 11.5px; color: #445566; cursor: pointer;
-    font-family: inherit; transition: all .12s; white-space: nowrap; }
-  .poi-act:hover { background: #f0f6fc; border-color: #9cc3e8; color: #2c5f8a; }
-  .poi-act-start { border-color: #a8ddc0; color: #1e7d4f; }
-  .poi-act-start:hover { background: #eefaf3; border-color: #22a06b; }
-  .poi-act-end { border-color: #f0b8bb; color: #b83038; }
-  .poi-act-end:hover { background: #fff1f1; border-color: #e5484d; }
-  .poi-act-rec { animation: recPulse 1.4s ease-in-out infinite; border-width: 2px; }
-  @keyframes recPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(43,127,255,.35); }
-    50%      { box-shadow: 0 0 0 5px rgba(43,127,255,0); }
+  .poi-menu-popup .maplibregl-popup-tip { border-top-color: var(--surface); }
+  .poi-menu-popup .maplibregl-popup-close-button {
+    font-size:var(--t-lg); color: var(--label-3); padding:0 6px;
+    width:28px; height:28px; line-height:26px;
   }
-  /* 充电站标签 */
-  .cs-meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-  .cs-tag {
-    font-size:10px; padding:2px 6px; border-radius:5px;
-    background:#eef4f9; color:#4a6a8a; border:1px solid #d5e3ee;
-    white-space:nowrap;
+  .poi-menu-popup .maplibregl-popup-close-button:hover { color: var(--label); }
+  .poi-menu-head { padding:12px 14px 10px; background: var(--surface-2);
+    border-bottom: 1px solid var(--separator); }
+  .poi-menu-name { font-size:var(--t-md); font-weight:600; color: var(--label);
+    line-height:1.35; word-break: break-word; }
+  .poi-menu-cat { font-size:var(--t-xs); color: var(--label-2); margin-top:3px; }
+  .poi-menu-hint { font-size:var(--t-xs); color: var(--accent); margin-top:6px;
+    background: var(--accent-soft); padding:4px 8px;
+    border-radius: var(--r-sm); display: inline-block; font-weight:600; }
+  .poi-menu-actions { padding:9px; display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  .poi-act { padding:9px 4px; border:1px solid var(--separator-strong);
+    border-radius: var(--r-md); background: var(--surface);
+    font-size:var(--t-sm); color: var(--label-2); cursor:pointer;
+    font-family:inherit; transition: all .12s; white-space:nowrap;
+    min-height:40px; }
+  .poi-act:hover { background: var(--surface-2); color: var(--label);
+    border-color: var(--label-3); }
+  .poi-act-start { border-color: var(--green); color: var(--green); }
+  .poi-act-start:hover { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .poi-act-end { border-color: var(--red); color: var(--red); }
+  .poi-act-end:hover { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+  /* 推荐：用边框加粗 + 语义色，不用无限动画 */
+  .poi-act-rec { border-width:2px; font-weight:600; }
+  @media (prefers-reduced-motion: no-preference) {
+    .poi-act-rec { animation: recPulse 1.8s ease-in-out infinite; }
+    @keyframes recPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(0,113,227,.30); }
+      50%      { box-shadow: 0 0 0 5px rgba(0,113,227,0); }
+    }
   }
-  .cs-tag.cs-price { background:#ecfdf5; color:#166534; border-color:#a7f3d0; font-weight:600; }
-  .cs-tag.cs-free.has-free { background:#dcfce7; color:#15803d; border-color:#86efac; font-weight:600; }
-  .cs-tag.cs-free.no-free { background:#f1f5f9; color:#94a3b8; border-color:#e2e8f0; }
-  .cs-tag.cs-src { background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe; }
-  .cs-tag.cs-src.multi { background:#fef3c7; color:#b45309; border-color:#fde68a; font-weight:600; }
 
-  /* ================= 移动端适配 ================= */
+  /* 充电站标签 */
+  .cs-meta { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+  .cs-tag { font-size:var(--t-xs); padding:3px 8px; border-radius: var(--r-sm);
+    background: var(--surface-3); color: var(--label-2);
+    border:1px solid var(--separator); white-space:nowrap; font-weight:500; }
+  .cs-tag.cs-price { background: var(--green-soft); color: var(--green);
+    border-color: color-mix(in srgb, var(--green) 30%, transparent); font-weight:600; }
+  .cs-tag.cs-free.has-free { background: var(--green-soft); color: var(--green);
+    border-color: color-mix(in srgb, var(--green) 30%, transparent); font-weight:600; }
+  .cs-tag.cs-free.no-free { background: var(--surface-3); color: var(--label-2); }
+  .cs-tag.cs-src { background: var(--accent-soft); color: var(--accent); }
+  .cs-tag.cs-src.multi { background: var(--orange-soft); color: var(--orange);
+    border-color: color-mix(in srgb, var(--orange) 30%, transparent); font-weight:600; }
+
+  /* ================= 移动端 ================= */
   @media (max-width: 768px) {
     /* 路线面板 → 底部抽屉 */
     .route-panel {
       top: auto; bottom: 0; left: 0; right: 0;
       width: 100%; max-width: none;
-      border-radius: 16px 16px 0 0;
+      border-radius: var(--r-lg) var(--r-lg) 0 0;
       max-height: 68vh;
       display: flex; flex-direction: column;
-      box-shadow: 0 -6px 28px rgba(0,0,0,.20);
+      box-shadow: 0 -6px 28px rgba(0,0,0,.18);
       padding-bottom: env(safe-area-inset-bottom, 0px);
       transition: max-height .28s ease;
     }
-    /* 收起状态：只留头部 */
-    .route-panel.collapsed {
-      max-height: 52px;
-    }
+    .route-panel.collapsed { max-height: 54px; }
     .route-panel.collapsed .rp-body { display: none; }
 
     .rp-head {
       position: sticky; top: 0; z-index: 3;
-      background: #fff;
-      border-radius: 16px 16px 0 0;
-      padding: 14px 16px 10px;
-      cursor: pointer;
-      flex-shrink: 0;
+      background: var(--surface);
+      border-radius: var(--r-lg) var(--r-lg) 0 0;
+      padding: 16px 16px 12px;
+      cursor: pointer; flex-shrink: 0;
     }
     /* 抽屉抓手 */
     .rp-head::before {
       content: '';
-      position: absolute; top: 6px; left: 50%;
+      position: absolute; top: 7px; left: 50%;
       transform: translateX(-50%);
       width: 36px; height: 4px; border-radius: 2px;
-      background: #d5dde5;
+      background: var(--separator-strong);
     }
     .rp-head .rp-toggle {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 26px; height: 26px; border-radius: 7px;
-      background: #f1f4f7; color: #667788; font-size: 13px;
-      margin-left: 8px; flex-shrink: 0;
+      width: 28px; height: 28px; border-radius: var(--r-sm);
+      background: var(--surface-3); color: var(--label-2);
+      font-size: var(--t-base); margin-left: 8px; flex-shrink: 0;
       transition: transform .25s;
     }
     .route-panel.collapsed .rp-head .rp-toggle { transform: rotate(180deg); }
 
-    .rp-body {
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding-bottom: 16px;
-    }
+    .rp-body { overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:18px; }
 
-    /* 步骤面板 → 全屏底部浮层 */
+    /* 步骤面板 → 底部浮层 */
     .steps-panel {
-      top: auto; bottom: 0; left: 0; right: 0;
-      width: 100%; height: 62vh;
-      border-radius: 16px 16px 0 0;
-      border-top: 1px solid #e8eef4;
+      top:auto; bottom:0; left:0; right:0;
+      width:100%; height:62vh;
+      border-radius: var(--r-lg) var(--r-lg) 0 0;
+      border-top:1px solid var(--separator);
       padding-bottom: env(safe-area-inset-bottom, 0px);
-      z-index: 36;
+      z-index:36;
     }
-    #stepsHeadClose { display: inline-flex; align-items: center; justify-content: center; }
+    #stepsHeadClose { display:inline-flex; }
 
-    /* 地图按钮：跟随抽屉高度上移 */
-    .map-act-btn {
+    /* 地图工具：跟随抽屉高度上移 */
+    .map-tools {
       right: 14px;
-      padding: 11px 16px; font-size: 13.5px;
-      min-height: 44px;
+      top: auto;
+      transform: none;
+      bottom: calc(var(--panel-h, 54px) + 14px);
+      gap: 10px;
     }
-    #locateBtn       { bottom: calc(var(--panel-h, 60px) + 14px); }
-    #heightToggleBtn { bottom: calc(var(--panel-h, 60px) + 68px); }
-    #csToggleBtn     { bottom: calc(var(--panel-h, 60px) + 122px); }
+    .map-act-btn {
+      padding: 12px 17px; font-size: var(--t-base);
+      min-height: 48px;
+    }
 
     /* 触摸目标放大 */
-    .mode-btn { min-height: 44px; font-size: 13px; }
-    .adv-btn { min-height: 42px; font-size: 12px; }
-    .btn-primary, .btn-secondary { min-height: 46px; font-size: 14px; }
-    .rp-input { font-size: 16px; padding: 11px 12px; }  /* 16px 防止 iOS 聚焦缩放 */
-    .adv-item { padding: 9px 8px; font-size: 12.5px; }
-    .poi-act { min-height: 42px; font-size: 12.5px; }
+    .mode-btn { min-height: 44px; font-size: var(--t-base); }
+    .adv-btn { min-height: 44px; font-size: var(--t-sm); }
+    .btn-primary, .btn-secondary { min-height: 48px; font-size: var(--t-md); }
+    .rp-input { font-size: 16px; padding: 12px; }  /* 16px 防 iOS 聚焦缩放 */
+    .adv-item { padding: 10px; font-size: var(--t-base); }
+    .poi-act { min-height: 46px; font-size: var(--t-base); }
+    .veh-preset { min-height: 38px; }
 
-    /* 底部导航栏适配安全区 */
+    /* 导航栏安全区 */
     .nav-bar { padding-bottom: env(safe-area-inset-bottom, 0px); }
-    .nb-main { padding: 12px 16px; gap: 12px; }
-    .nb-icon { width: 46px; height: 46px; font-size: 23px; }
-    .nb-dist { font-size: 22px; }
-    .nb-instr { font-size: 13px; }
+    .nb-main { padding:12px 16px; gap:12px; }
+    .nb-icon { width:46px; height:46px; font-size:var(--t-xl); }
+    .nb-dist { font-size:var(--t-xl); }
+    .nb-instr { font-size:var(--t-base); }
 
-    /* 提示条位置调整 */
-    .toast { bottom: calc(var(--panel-h, 60px) + 14px); font-size: 12.5px; padding: 9px 16px; }
-    .loc-info { bottom: calc(var(--panel-h, 60px) + 20px); right: 72px; }
+    /* 提示位置 */
+    .toast { bottom: calc(var(--panel-h, 54px) + 74px); font-size:var(--t-base); padding:10px 16px; }
+    .loc-info { top: 12px; }
 
-    /* 版权信息避开抽屉 */
+    /* 版权：移到顶部、半透明、缩小存在感 */
     .credits {
-      bottom: auto; top: 6px; left: 10px;
-      font-size: 9px; opacity: .65;
+      bottom:auto; top:8px; left:10px;
+      font-size: var(--t-xs); background: transparent;
+      color: var(--label-2); opacity:.7; padding:0;
     }
 
-    /* 建议下拉：全宽贴合 */
-    .suggest { left: 18px; right: 0; max-height: 42vh; }
-    .suggest-item { padding: 11px 12px; font-size: 13.5px; }
+    /* 建议下拉 */
+    .suggest { left:18px; right:0; max-height:42vh; }
+    .suggest-item { padding:12px; font-size:var(--t-base); }
 
-    /* POI 菜单放大 */
-    .poi-menu-name { font-size: 14px; }
-    .poi-menu-cat { font-size: 11px; }
+    /* 地点卡放大 */
+    .poi-menu-name { font-size:var(--t-md); }
+    .poi-menu-cat { font-size:var(--t-xs); }
   }
 
-  /* 超小屏（<380px）进一步压缩 */
+  /* 超小屏（<380px） */
   @media (max-width: 380px) {
-    .veh-preset { font-size: 9.5px; padding: 5px 1px; }
-    .mode-btn { font-size: 11.5px; }
-    .adv-btn { font-size: 10.5px; }
+    .veh-preset { font-size:10px; padding:6px 1px; }
+    .mode-btn { font-size:var(--t-sm); }
+    .adv-btn { font-size:var(--t-xs); }
+    .map-act-btn { padding:11px 14px; font-size:var(--t-sm); }
   }
-
 </style>
 </head>
 <body>
@@ -457,7 +693,7 @@
       <div class="adv-toggle open" id="advToggle">
         <span class="arrow">▶</span>
         <span>途经点 / 排除区</span>
-        <span id="advBadge" style="display:none;background:#2b7fff;color:#fff;font-size:9.5px;padding:1px 6px;border-radius:9px;margin-left:auto"></span>
+        <span class="adv-badge" id="advBadge"></span>
       </div>
       <div class="adv-body open" id="advBody">
         <div class="adv-list" id="advList">
@@ -491,14 +727,14 @@
         <div class="adv-note">
           <b>必经点</b>：路线一定经过这里<br>
           <b>排除区</b>：路线绕开这个范围<br>
-          可直接搜索地名，或点「＋」后在地图上点选
+          可直接搜地名，或点「＋」后在地图上点选
         </div>
       </div>
     </div>
 
     <div class="rp-actions">
-      <button class="btn-primary" id="calcBtn">规划路线</button>
-      <button class="btn-secondary" id="clearBtn">清除</button>
+      <button class="btn-primary" id="calcBtn" aria-label="规划路线">规划路线</button>
+      <button class="btn-secondary" id="clearBtn" aria-label="重置所有起终点与排除项">重置</button>
     </div>
     <div class="route-summary" id="routeSummary">
       <div class="rs-main">
@@ -511,7 +747,6 @@
         <button class="nav-start-btn" id="startNavBtn">开始导航</button>
       </div>
     </div>
-    <div class="rp-hint">点击地图或 POI 图标设置起终点</div>
     <button class="locate-start-btn" id="locateStartBtn">📍 用我的位置作为起点</button>
   </div>
 </div>
@@ -520,15 +755,16 @@
 <div class="steps-panel" id="stepsPanel">
   <div class="steps-head">
     <span>导航步骤</span>
-    <span id="stepsCount" style="color:#93a3b2;font-weight:400"></span>
+    <span id="stepsCount" style="color:var(--label-2);font-weight:400"></span>
     <button id="stepsHeadClose" title="关闭">✕</button>
   </div>
   <div class="steps-list" id="stepsList"></div>
 </div>
-
-<button class="map-act-btn" id="csToggleBtn" title="显示/隐藏充电站">⚡ 充电</button>
-<button class="map-act-btn" id="heightToggleBtn" title="显示/隐藏限高设施">🚧 限高</button>
-<button class="map-act-btn" id="locateBtn" title="定位到我的位置">📍 定位</button>
+<div class="map-tools" id="mapTools">
+  <button class="map-act-btn" id="csToggleBtn" title="显示或隐藏充电站图层" aria-label="充电站图层" aria-pressed="true">⚡ 充电</button>
+  <button class="map-act-btn" id="heightToggleBtn" title="显示或隐藏限高设施" aria-label="限高设施图层" aria-pressed="false">🚧 限高</button>
+  <button class="map-act-btn" id="locateBtn" title="定位到我的位置" aria-label="定位到我的位置">📍 定位</button>
+</div>
 <div class="loc-info" id="locInfo"></div>
 <div class="toast" id="toast"></div>
 
@@ -546,7 +782,7 @@
   </div>
 </div>
 
-<div class="credits">© OpenStreetMap contributors · Valhalla · <span id="buildVer" style="color:#8899aa">build —</span></div>
+<div class="credits">© OpenStreetMap contributors · Valhalla · <span id="buildVer" style="color:var(--label-2)">build —</span></div>
 
 <script src="/maplibre-gl.js"></script>
 <script src="/maneuver_zh.js"></script>
@@ -810,6 +1046,19 @@ const style = {
   ]
 };
 
+/* ===== 地图层配色（与 UI token 同源）=====
+   MapLibre 的 paint 属性只接受具体颜色值，读不到 CSS 变量，
+   所以这里维护一份常量，和 :root 里的语义色保持一致。
+   规则：一个颜色一个含义 —— 不要再出现第二个"主色蓝"。 */
+const C = {
+  accent:      '#0071e3',   // 主色：路线、途经点、定位（与 --accent 一致）
+  accentSoft:  'rgba(0,113,227,0.18)',
+  green:       '#1f7a35',   // 起点、空闲
+  red:         '#d70015',   // 终点、排除
+  orange:      '#b25000',   // 限高、警告
+  white:       '#ffffff',
+};
+
 const map = new maplibregl.Map({
   container:'map', style,
   center:[113.5,23.2], zoom:7.2, minZoom:3, maxZoom:16,
@@ -817,6 +1066,83 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch:true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl({ maxWidth:110, unit:'metric' }), 'bottom-left');
+
+/* ===== 地图暗色主题 =====
+   UI 跟随 prefers-color-scheme，地图底图也必须跟着走，
+   否则深色面板配浅色地图会非常割裂。
+   MapLibre 的图层颜色只能通过 setPaintProperty 改，所以这里维护一份暗色覆盖表。 */
+const DARK_MAP = {
+  background:      { 'background-color': '#101418' },
+  landuse:         { 'fill-color': '#15191d' },
+  water:           { 'fill-color': '#13232c' },
+  waterway:        { 'line-color': '#13232c' },
+  park:            { 'fill-color': '#152318' },
+  landcover:       { 'fill-color': '#16201a' },
+  building:        { 'fill-color': '#1e2429', 'fill-outline-color': '#2a3238' },
+  'road-minor':    { 'line-color': '#2b3238' },
+  'road-mid':      { 'line-color': '#3d3722' },
+  'road-major':    { 'line-color': '#4a3d18' },
+  'road-motorway': { 'line-color': '#4d2e1c' },
+  'bridge-shadow': { 'line-color': '#0a1218' },
+  'bridge-casing': { 'line-color': '#1d4a63' },
+  'bridge-fill':   { 'line-color': '#2a6d8c' },
+  'tunnel-fill':   { 'line-color': '#3a3226' },
+  'road-rail':     { 'line-color': '#4a5259' },
+  'road-label':    { 'text-color': '#a8b4bd', 'text-halo-color': 'rgba(16,20,24,.85)' },
+  'water-name':    { 'text-color': '#5c8798', 'text-halo-color': 'rgba(16,20,24,.7)' },
+  'poi-icon':      { 'text-color': '#d6dde3', 'text-halo-color': 'rgba(16,20,24,.92)' },
+  'poi-other':     { 'text-color': '#9aa6af', 'text-halo-color': 'rgba(16,20,24,.9)' },
+  aerodrome:       { 'text-color': '#6fa8f0', 'text-halo-color': 'rgba(16,20,24,.9)' },
+  housenumber:     { 'text-color': '#8794a0', 'text-halo-color': 'rgba(16,20,24,.8)' },
+  boundary:        { 'line-color': '#6d5f85' },
+  'place-city':    { 'text-color': '#eef3f7', 'text-halo-color': 'rgba(16,20,24,.92)' },
+  'place-town':    { 'text-color': '#dae2e8', 'text-halo-color': 'rgba(16,20,24,.9)' },
+  'place-village': { 'text-color': '#b3bfc8', 'text-halo-color': 'rgba(16,20,24,.88)' },
+  peak:            { 'text-color': '#8a9a8a', 'text-halo-color': 'rgba(16,20,24,.85)' },
+  // 充电站文字在暗色地图上要提亮
+  'charging-station': { 'text-color': '#6ee7a0', 'text-halo-color': 'rgba(16,20,24,.92)' },
+};
+
+let mapIsDark = false;
+const mqDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+/** 按当前外观应用地图配色 */
+function applyMapTheme(dark) {
+  if (!map || !map.getStyle()) return;
+  mapIsDark = dark;
+
+  // 背景（地图外的留白）
+  document.getElementById('map').style.background = dark ? '#101418' : '#dceaf2';
+
+  if (dark) {
+    for (const [layer, props] of Object.entries(DARK_MAP)) {
+      if (!map.getLayer(layer)) continue;
+      for (const [prop, val] of Object.entries(props)) {
+        try { map.setPaintProperty(layer, prop, val); } catch {}
+      }
+    }
+  } else {
+    // 恢复浅色：重新应用原始 style 里的 paint
+    const orig = style.layers;
+    for (const item of orig) {
+      if (!item.paint || !map.getLayer(item.id)) continue;
+      for (const [prop, val] of Object.entries(item.paint)) {
+        try { map.setPaintProperty(item.id, prop, val); } catch {}
+      }
+    }
+  }
+  // 途经点/定位等在暗色下也用白色描边
+  try {
+    map.setPaintProperty('user-halo', 'circle-color', dark ? '#101418' : '#ffffff');
+  } catch {}
+}
+
+// 系统外观变化时实时切换
+if (mqDark.addEventListener) {
+  mqDark.addEventListener('change', e => applyMapTheme(e.matches));
+} else if (mqDark.addListener) {
+  mqDark.addListener(e => applyMapTheme(e.matches));
+}
 
 /* ===== 状态 ===== */
 const state = {
@@ -1057,8 +1383,8 @@ function renderAdv() {
       advList.appendChild(row);
     });
   }
-  if (total > 0) { advBadge.style.display='inline-block'; advBadge.textContent=total; }
-  else advBadge.style.display='none';
+  if (total > 0) { advBadge.classList.add('show'); advBadge.textContent=total; }
+  else advBadge.classList.remove('show');
 }
 
 /* ===== 搜索建议 ===== */
@@ -1087,7 +1413,7 @@ function setupSuggest(input, panel, onSelect, opts = {}) {
   function render(list, query) {
     results = list; activeIdx = -1;
     if (!list.length) {
-      const dbg = query ? '<div style="font-size:9px;color:#c5d0da;margin-top:3px">查询：「'+escapeHtml(query)+'」('+[...query].length+'字符)</div>' : '';
+      const dbg = query ? '<div style="font-size:var(--t-xs);color:var(--label-2);margin-top:3px">查询：「'+escapeHtml(query)+'」('+[...query].length+'字符)</div>' : '';
       panel.innerHTML = '<div class="suggest-empty">没有找到匹配的地名'+dbg+'</div>';
       panel.classList.add('show'); return;
     }
@@ -1199,54 +1525,57 @@ map.on('load', () => {
     paint:{ 'line-color':'#0b3d91','line-width':['interpolate',['linear'],['zoom'],6,4,12,8,18,14],'line-opacity':.35 } });
   map.addLayer({ id:'route-line', type:'line', source:'route',
     layout:{ 'line-cap':'round','line-join':'round' },
-    paint:{ 'line-color':'#2b7fff','line-width':['interpolate',['linear'],['zoom'],6,2.5,12,5,18,9] } });
+    paint:{ 'line-color':C.accent,'line-width':['interpolate',['linear'],['zoom'],6,2.5,12,5,18,9] } });
   map.addLayer({ id:'route-endpoints', type:'circle', source:'endpoints',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,9],'circle-color':['get','color'],
       'circle-stroke-color':'#fff','circle-stroke-width':2.5 } });
 
   map.addLayer({ id:'user-accuracy', type:'fill', source:'accuracy',
-    paint:{ 'fill-color':'#2b7fff','fill-opacity':0.10,'fill-outline-color':'#2b7fff' } });
+    paint:{ 'fill-color':C.accent,'fill-opacity':0.10,'fill-outline-color':C.accent } });
   map.addLayer({ id:'user-pulse', type:'circle', source:'position',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,14,14,30,18,60],
-      'circle-color':'#2b7fff','circle-opacity':0.22,'circle-pitch-alignment':'map' } });
+      'circle-color':C.accent,'circle-opacity':0.22,'circle-pitch-alignment':'map' } });
   map.addLayer({ id:'user-halo', type:'circle', source:'position',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,7,14,14,18,22],
       'circle-color':'#ffffff','circle-opacity':0.95,'circle-pitch-alignment':'map' } });
   map.addLayer({ id:'user-dot', type:'circle', source:'position',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,9,18,14],
-      'circle-color':'#1f6feb','circle-stroke-color':'#ffffff','circle-stroke-width':2.5,
+      'circle-color':C.accent,'circle-stroke-color':C.white,'circle-stroke-width':2.5,
       'circle-pitch-alignment':'map' } });
   map.addLayer({ id:'user-heading', type:'symbol', source:'position',
     filter:['has','heading'],
     layout:{ 'text-field':'▲','text-size':['interpolate',['linear'],['zoom'],6,14,14,26,18,34],
       'text-rotate':['get','heading'],'text-rotation-alignment':'map',
       'text-allow-overlap':true,'text-offset':[0,-0.9],'text-anchor':'bottom' },
-    paint:{ 'text-color':'#1f6feb','text-halo-color':'#fff','text-halo-width':1.2 } });
+    paint:{ 'text-color':C.accent,'text-halo-color':C.white,'text-halo-width':1.2 } });
 
   map.addLayer({ id:'through-halo', type:'circle', source:'throughs',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,7,14,11,18,15],
-      'circle-color':'#2b7fff','circle-opacity':0.18 } });
+      'circle-color':C.accent,'circle-opacity':0.18 } });
   map.addLayer({ id:'through-ring', type:'circle', source:'throughs',
     paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,5,14,7.5,18,10],
-      'circle-color':'rgba(255,255,255,0)','circle-stroke-color':'#2b7fff','circle-stroke-width':2.5 } });
+      'circle-color':'rgba(255,255,255,0)','circle-stroke-color':C.accent,'circle-stroke-width':2.5 } });
   map.addLayer({ id:'through-dot', type:'circle', source:'throughs',
-    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,1.8,14,3,18,4],'circle-color':'#2b7fff' } });
+    paint:{ 'circle-radius':['interpolate',['linear'],['zoom'],6,1.8,14,3,18,4],'circle-color':C.accent } });
   map.addLayer({ id:'through-label', type:'symbol', source:'throughs', minzoom:9,
     layout:{ 'text-field':['get','label'],'text-font':['Noto Sans Bold'],
       'text-size':['interpolate',['linear'],['zoom'],9,9,14,11],
       'text-offset':[0,1.5],'text-anchor':'top','text-allow-overlap':true },
-    paint:{ 'text-color':'#1f6feb','text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.6 } });
+    paint:{ 'text-color':C.accent,'text-halo-color':'rgba(255,255,255,.95)','text-halo-width':1.6 } });
 
   map.addLayer({ id:'exclude-fill', type:'fill', source:'excludes',
-    paint:{ 'fill-color':'#e5484d','fill-opacity':0.28 } });
+    paint:{ 'fill-color':C.red,'fill-opacity':0.28 } });
   map.addLayer({ id:'exclude-line', type:'line', source:'excludes',
-    paint:{ 'line-color':'#d02a30','line-width':2,'line-opacity':0.9,'line-dasharray':[4,2] } });
+    paint:{ 'line-color':C.red,'line-width':2,'line-opacity':0.9,'line-dasharray':[4,2] } });
 
   toast('地图已就绪 · 点击地图或 POI 设置起终点', 2600);
   mapReady = true;
+  // 应用当前系统外观到地图底图
+  applyMapTheme(mqDark.matches);
   setupPoiInteraction();
   loadHeightRestrictions();
   loadChargingStations();
+  updateToolBadges();   // 初始化按钮激活态与徽标
 });
 
 /* ===== 充电站图层（按视野加载）===== */
@@ -1264,14 +1593,56 @@ function initChargingLayer() {
 
   map.addSource('chargingStations', {
     type: 'geojson',
-    data: { type: 'FeatureCollection', features: [] }
+    data: { type: 'FeatureCollection', features: [] },
+    // 聚类：密集区用一颗聚合点代表多个站（maps.md 要求）
+    // z14+ 散开成单体，z13 及以下聚合
+    cluster: true,
+    clusterRadius: 46,
+    clusterMaxZoom: 13,
+    clusterProperties: {
+      free_total: ['+', ['get', 'free']],
+    },
   });
 
+  // ---- 聚合点：外圈 + 数量 ----
+  map.addLayer({
+    id: 'cs-cluster',
+    type: 'circle',
+    source: 'chargingStations',
+    filter: ['has', 'point_count'],
+    minzoom: 10,
+    paint: {
+      // 数量越多半径越大
+      'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 30, 24],
+      'circle-color': C.green,
+      'circle-opacity': 0.92,
+      'circle-stroke-color': C.white,
+      'circle-stroke-width': 2,
+    },
+  });
+
+  map.addLayer({
+    id: 'cs-cluster-count',
+    type: 'symbol',
+    source: 'chargingStations',
+    filter: ['has', 'point_count'],
+    minzoom: 10,
+    layout: {
+      'text-field': ['get', 'point_count_abbreviated'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': ['step', ['get', 'point_count'], 11, 10, 13, 30, 15],
+      'text-allow-overlap': true,
+    },
+    paint: { 'text-color': C.white },
+  });
+
+  // ---- 单体点（原图层）----
   map.addLayer({
     id:'charging-station',
     type:'symbol',
     source:'chargingStations',
     minzoom: 10,
+    filter: ['!', ['has', 'point_count']],
     layout:{
       'icon-image':'cs-free',
       'icon-size':['interpolate',['linear'],['zoom'],10,0.42,14,0.62,18,0.85],
@@ -1301,7 +1672,27 @@ function initChargingLayer() {
     showChargingMenu(e.lngLat.lng, e.lngLat.lat, e.features[0].properties);
   });
 
+  // 点聚合点 → 放大展开
+  map.on('mouseenter', 'cs-cluster', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'cs-cluster', () => { map.getCanvas().style.cursor = ''; });
+  map.on('click', 'cs-cluster', e => {
+    if (!e.features || !e.features.length) return;
+    e.originalEvent?.stopPropagation?.();
+    const f = e.features[0];
+    const clusterId = f.properties.cluster_id;
+    const src = map.getSource('chargingStations');
+    src.getClusterExpansionZoom(clusterId).then(zoom => {
+      map.easeTo({
+        center: f.geometry.coordinates,
+        zoom: Math.min(zoom + 0.4, 16),
+        duration: 450,
+      });
+    }).catch(() => {});
+  });
+
   if (!csVisible) setChargingVisible(false);
+  // 图层是后加的，暗色模式下要补一次主题
+  if (mapIsDark) applyMapTheme(true);
 }
 
 /** 当前视野 bbox（外扩 25% 避免小幅拖动就重新请求） */
@@ -1344,6 +1735,7 @@ async function loadChargingStationsInView() {
     const gj = await r.json();
     csTotal = gj.total || gj.features.length;
     map.getSource('chargingStations')?.setData(gj);
+    updateToolBadges();
   } catch (e) {
     if (e.name !== 'AbortError') console.warn('[charging] 加载失败:', e.message);
   }
@@ -1362,21 +1754,68 @@ function loadChargingStations() {
 
 function setChargingVisible(on) {
   csVisible = on;
-  if (map.getLayer('charging-station')) {
-    map.setLayoutProperty('charging-station', 'visibility', on ? 'visible' : 'none');
+  for (const id of ['charging-station', 'cs-cluster', 'cs-cluster-count']) {
+    if (map.getLayer(id)) {
+      map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    }
   }
   const btn = document.getElementById('csToggleBtn');
-  if (btn) btn.classList.toggle('active', on);
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
   if (on) {
     csLastBbox = '';           // 强制刷新
     loadChargingStationsInView();
+  } else {
+    updateToolBadges();
+  }
+}
+
+/** 更新地图工具按钮上的计数徽标（签名元素：状态即信息） */
+function updateToolBadges() {
+  const csBtn = document.getElementById('csToggleBtn');
+  if (!csBtn) return;
+  csBtn.classList.toggle('active', csVisible);
+  csBtn.setAttribute('aria-pressed', csVisible ? 'true' : 'false');
+
+  let badge = csBtn.querySelector('.cnt');
+  // 用视野内的点数（对用户有意义），不是全国总数
+  const inView = map.getSource('chargingStations')?._data?.features?.length || 0;
+  if (csVisible && inView > 0) {
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'cnt';
+      csBtn.appendChild(badge);
+    }
+    badge.textContent = inView > 999 ? Math.round(inView / 1000) + 'k' : String(inView);
+  } else if (badge) {
+    badge.remove();
+  }
+
+  // 限高按钮：显示当前车高（提醒"按这个高度避让"）
+  const hBtn = document.getElementById('heightToggleBtn');
+  if (hBtn) {
+    hBtn.classList.toggle('active', heightVisible);
+    hBtn.setAttribute('aria-pressed', heightVisible ? 'true' : 'false');
+    let hb = hBtn.querySelector('.cnt');
+    if (heightVisible && heightDataLoaded) {
+      if (!hb) {
+        hb = document.createElement('span');
+        hb.className = 'cnt';
+        hBtn.appendChild(hb);
+      }
+      hb.textContent = state.veh.height.toFixed(1) + 'm';
+    } else if (hb) {
+      hb.remove();
+    }
   }
 }
 
 document.getElementById('csToggleBtn').onclick = () => {
   setChargingVisible(!csVisible);
-  const txt = csVisible ? `已显示充电站（视野内 ${map.getSource('chargingStations')?._data?.features?.length || 0} 个）` : '已隐藏充电站';
-  toast(txt, 2200);
+  const n = csTotal || 0;
+  toast(csVisible ? `已显示充电站（${n} 个）` : '已隐藏充电站', 2200);
 };
 
 // 地图移动结束 → 重新按视野加载
@@ -1575,8 +2014,8 @@ map.on('contextmenu', e => {
 
 function drawEndpoints() {
   const f = [];
-  if (state.from) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.from.lng,state.from.lat] }, properties:{ color:'#22a06b' } });
-  if (state.to) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.to.lng,state.to.lat] }, properties:{ color:'#e5484d' } });
+  if (state.from) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.from.lng,state.from.lat] }, properties:{ color:C.green } });
+  if (state.to) f.push({ type:'Feature', geometry:{ type:'Point', coordinates:[state.to.lng,state.to.lat] }, properties:{ color:C.red } });
   map.getSource('endpoints')?.setData({ type:'FeatureCollection', features:f });
 }
 
@@ -1895,13 +2334,17 @@ function setHeightVisible(on) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   });
   const btn = document.getElementById('heightToggleBtn');
-  if (btn) btn.classList.toggle('active', on);
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
   if (on && !heightDataLoaded) loadHeightRestrictions();
+  updateToolBadges();
 }
 
 document.getElementById('heightToggleBtn').onclick = () => {
   setHeightVisible(!heightVisible);
-  toast(heightVisible ? '已显示限高设施\n限高杆 z12+ / 桥隧限高 z15+' : '已隐藏限高设施', heightVisible ? 3500 : 2000);
+  toast(heightVisible ? '已显示限高设施 · 限高杆 z12+ / 桥隧 z15+' : '已隐藏限高设施', heightVisible ? 3200 : 2000);
 };
 
 /* ===== 定位 ===== */
