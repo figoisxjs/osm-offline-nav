@@ -7,8 +7,9 @@ import json, sqlite3, sys, io, math, os, time
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
 
-SRC = '/home/dsh/osm-index/named.geojsonseq'
-DB = '/home/dsh/osm-index/places.db'
+import os
+SRC = os.environ.get('NAMED_GEOJSON', '/home/dsh/osm-index/named.geojsonseq')
+DB  = os.environ.get('PLACES_OUT',  '/home/dsh/osm-index/places.db')
 
 def bigrams(s):
     """中文 bigram"""

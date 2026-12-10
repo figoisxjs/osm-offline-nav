@@ -67,7 +67,122 @@ https://download.geofabrik.de/asia/china/guangdong/updates/
 
 ---
 
-## 三种更新策略
+## 周重建（已配置）
+
+在 **192.168.0.106** 上已配置每周日 03:00 自动重建，全流程无人值守。
+
+### 定时任务
+
+```bash
+$ crontab -l
+# 每周日 03:00 全量重建（含 Valhalla，约 40 分钟）
+0 3 * * 0 cd /home/carlos/osm-offline-nav && PROXY=http://127.0.0.1:7890 \
+  bash tools/weekly-rebuild.sh --valhalla >> logs/cron.log 2>&1
+# 每天 04:30 清理 7 天前的日志
+30 4 * * * find /home/carlos/osm-offline-nav/logs -name 'rebuild-*.log' -mtime +7 -delete
+```
+
+### 手动触发
+
+```bash
+ssh carlos-pc
+cd ~/osm-offline-nav
+
+# 完整重建（下载 + 切片 + 索引 + 替换 + 重启，约 15 分钟）
+PROXY=http://127.0.0.1:7890 bash tools/weekly-rebuild.sh
+
+# 跳过下载（用已有 pbf）
+bash tools/weekly-rebuild.sh --skip-download
+
+# 同时重建 Valhalla（+25 分钟）
+bash tools/weekly-rebuild.sh --valhalla
+
+# 只检查环境
+bash tools/weekly-rebuild.sh --dry
+```
+
+### 查看进度和结果
+
+```bash
+# 实时进度
+tail -f ~/osm-offline-nav/logs/rebuild-*.log
+
+# 最新状态（JSON）
+cat ~/osm-offline-nav/logs/rebuild-status.json
+# {"ok":true,"at":"2026-12-11T03:42:11+08:00","elapsed_sec":892,"pbf_mtime":"2026-12-10 23:13","tiles":1853766}
+```
+
+### 流程
+
+```
+1. 下载 pbf       168 MB，经 mihomo 代理（127.0.0.1:7890），校验 md5
+2. planetiler     Docker 0.10.2，完全离线（--download=false），约 10 分钟
+3. osmium 提取    名称要素 + 限高要素 → geojsonseq
+4. Python 建索引  places.db（FTS5）+ roads.db + height_restrictions.geojson
+5. 原子替换       先写 .new 到 NAS，全部成功后 mv 覆盖 —— 服务不中断
+6. 重启 map-server
+7. Valhalla       可选，构建到临时卷后替换（+25 分钟）
+```
+
+**失败时自动回滚**：任一步失败，NAS 上的旧文件不动，服务继续用旧数据。
+状态写进 `rebuild-status.json`，`{"ok":false,"step":"...","at":"..."}`。
+
+### 三个必须知道的坑
+
+**1. planetiler 必须用 0.10.2 固定版本**
+
+新版（latest）要求 natural_earth 的 **shapefile** 版，而我们只有 sqlite 版（810 MB 单文件）。
+0.10.2 支持 sqlite 版，且 `--download=false` 能完全禁用联网。
+
+```bash
+ghcr.io/onthegomap/planetiler:0.10.2   # ✅ 用这个
+ghcr.io/onthegomap/planetiler:latest   # ❌ 会要 shapefile
+```
+
+**2. 必须 `--download=false`，否则会联网超时**
+
+planetiler 有个优化：不读完整 891 MB 的 water-polygons，而是只下载广东范围的
+**9.4 MB** 部分数据。但 JVM 的 `-Dhttps.proxyHost` 对这个下载器无效，
+在墙内会 `Connect timed out`。
+
+`--download=false` + 完整的本地 sources 目录 → 完全不联网。
+
+**3. 输出路径不能带 `.new` 后缀**
+
+planetiler 只看最后一个扩展名：
+
+```
+--output=x.mbtiles.new   # ❌ ERROR Unknown tile archive format .new
+--output=build/x.mbtiles # ✅ 先输出到临时目录，成功后 mv
+```
+
+### 辅助数据（只准备一次）
+
+放在 `~/osm-offline-nav/data/sources/`（共 1.38 GB）：
+
+| 文件 | 大小 | 说明 |
+|---|---|---|
+| `lake_centerline.shp.zip` | 77 MB | 湖泊中心线 |
+| `water-polygons-split-3857.zip` | 891 MB | 水体多边形 |
+| `natural_earth_vector.sqlite.zip` | 414 MB | Natural Earth 底图（**必须是 sqlite 版**）|
+
+从已有部署拷贝即可 —— 不用重新下载。
+
+### 环境要求
+
+| 项目 | 106 上的状态 |
+|---|---|
+| Docker | ✅ 26.1.5 |
+| Python | ✅ 3.12 |
+| planetiler | ✅ Docker 镜像 `0.10.2` |
+| osmium | ✅ Docker 镜像 `stefda/osmium-tool` |
+| 代理 | ✅ mihomo `127.0.0.1:7890` |
+| 磁盘 | 172 GB 可用（需要约 2 GB 临时空间）|
+| 内存 | 6.7 GB（切片时 JVM 用 4 GB）|
+
+---
+
+## 三种更新策略对比
 
 ### 策略 A：全量重建（推荐，最省心）
 

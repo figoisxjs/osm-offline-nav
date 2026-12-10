@@ -9,8 +9,9 @@ import json, sqlite3, sys, io, math, os, time
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
 
-SRC = '/home/dsh/osm-index/named.geojsonseq'
-DB = '/home/dsh/osm-index/roads.db'
+import os
+SRC = os.environ.get('NAMED_GEOJSON', '/home/dsh/osm-index/named.geojsonseq')
+DB  = os.environ.get('ROADS_OUT', '/home/dsh/osm-index/roads.db')
 
 SIMPLIFY_M = 15.0   # 抽稀阈值（米）
 

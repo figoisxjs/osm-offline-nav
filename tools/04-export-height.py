@@ -10,8 +10,9 @@ import json, sys, io, re, os
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=True)
 
-SRC = '/home/dsh/osm-index/height_limits.geojsonseq'
-OUT = '/home/dsh/osm-index/height_restrictions.geojson'
+import os
+SRC = os.environ.get('HEIGHT_GEOJSON', '/home/dsh/osm-index/height_limits.geojsonseq')
+OUT = os.environ.get('HEIGHT_OUT', '/home/dsh/osm-index/height_restrictions.geojson')
 
 def center(geom):
     if not geom: return None
