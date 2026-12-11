@@ -75,11 +75,47 @@ https://download.geofabrik.de/asia/china/guangdong/updates/
 
 ```bash
 $ crontab -l
-# 每周日 03:00 全量重建（含 Valhalla，约 40 分钟）
+# 每周日 03:00 全量重建（含 Valhalla，约 35 分钟）
 0 3 * * 0 cd /home/carlos/osm-offline-nav && PROXY=http://127.0.0.1:7890 \
   bash tools/weekly-rebuild.sh --valhalla >> logs/cron.log 2>&1
+
+# 开机 2 分钟后自检：数据超过 8 天没更新就自动补跑
+@reboot sleep 120 && bash /home/carlos/osm-offline-nav/tools/ensure-fresh.sh \
+  >> logs/ensure-fresh.log 2>&1
+
 # 每天 04:30 清理 7 天前的日志
 30 4 * * * find /home/carlos/osm-offline-nav/logs -name 'rebuild-*.log' -mtime +7 -delete
+```
+
+### 为什么需要 `@reboot` 补跑
+
+cron 的 `0 3 * * 0` 只在周日 03:00 触发。**如果那一刻机器关着，这次重建就永远错过了**，
+数据会一直停在上一周。
+
+`tools/ensure-fresh.sh` 挂在 `@reboot`：
+
+```
+开机 → 等 2 分钟（网络/Docker 就绪）
+     → 读 logs/rebuild-status.json 的 at 时间
+     → 超过 8 天？→ 触发完整重建
+     → 未超过   → 跳过
+```
+
+四个分支都实测过：
+
+| status 内容 | 判定 |
+|---|---|
+| `at` 是 10 天前 | 触发补跑 |
+| `at` 是 2 天前 | 跳过 |
+| `ok:false`（上次失败） | 回退用最近日志的 mtime 判断 |
+| 文件不存在 | 触发首次重建 |
+
+手动检查：
+
+```bash
+bash tools/ensure-fresh.sh --dry
+# [00:56:56] 上次成功重建: 2026-12-11T01:23:38+08:00（0 天前，阈值 8 天）
+# [00:56:56] 数据足够新，跳过
 ```
 
 ### 手动触发
