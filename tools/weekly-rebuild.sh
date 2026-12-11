@@ -239,10 +239,15 @@ if [ "$DO_VALHALLA" = "1" ]; then
   D "docker volume rm -f valhalla-new" >/dev/null 2>&1 || true
   D "docker volume create valhalla-new" >/dev/null 2>&1 || true
 
-  D "docker run --rm -v valhalla-new:/custom_files -v $VDIR:/src \
-    -e build_tiles=True -e serve_tiles=False -e use_tiles_ignore_pbf=False \
-    -e tile_extract= -e force_rebuild=True \
-    ghcr.io/gis-ops/docker-valhalla/valhalla:latest" 2>&1 | tail -10 | tee -a "$LOG" || { echo "  ⚠️ Valhalla 构建失败（mbtiles 已更新，路由保持旧版）"; VALHALLA_OK=0; }
+  # Valhalla 只认 /custom_files/*.osm.pbf，所以先把 pbf 放进 volume
+  D "docker run --rm -v valhalla-new:/cf -v $VDIR:/src alpine:latest sh -c \
+    'cp /src/guangdong-latest.osm.pbf /cf/'" || { echo "  ⚠️ 复制 pbf 到 Valhalla 卷失败"; VALHALLA_OK=0; }
+  if [ "${VALHALLA_OK:-1}" = "1" ]; then
+    D "docker run --rm -v valhalla-new:/custom_files \
+      -e build_tiles=True -e serve_tiles=False -e use_tiles_ignore_pbf=False \
+      -e force_rebuild=True \
+      ghcr.io/gis-ops/docker-valhalla/valhalla:latest" 2>&1 | tail -10 | tee -a "$LOG" || { echo "  ⚠️ Valhalla 构建失败"; VALHALLA_OK=0; }
+  fi
   [ "${VALHALLA_OK:-1}" = "1" ] && echo "  ✅ 新瓦片构建完成"
 
   D "docker compose -f $BASE/docker-compose.nas.yml stop valhalla" >/dev/null 2>&1
